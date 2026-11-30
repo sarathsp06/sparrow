@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, unwrap } from "#lib/services.js";
-  import { formatAPIError, timeAgo } from "#lib/utils.js";
+  import { formatAPIError, formatTimestamp, timeAgo } from "#lib/utils.js";
   import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
   import EmptyState from "#lib/components/EmptyState.svelte";
   import type { components } from "#lib/api-types.js";
@@ -37,7 +37,7 @@
   onMount(load);
 
   const access = (consumer: string | null | undefined) => (consumer ? `Portal: ${consumer}` : "Full access");
-  const when = (t: string | null | undefined) => (t ? new Date(t).toLocaleString() : "Never");
+  const when = (t: string | null | undefined) => (t ? new Date(t).toLocaleDateString() : "Never");
 
   // --- Create dialog (invite or token) ---
   type Kind = "invite" | "token";
@@ -229,9 +229,9 @@
               <tr class="border-b border-line">
                 <th class="th">Name</th>
                 <th class="th">Access</th>
-                <th class="th hidden md:table-cell">Created by</th>
-                <th class="th hidden sm:table-cell">Last used</th>
-                <th class="th hidden lg:table-cell">Expires</th>
+                <th class="th whitespace-nowrap hidden md:table-cell">Created by</th>
+                <th class="th whitespace-nowrap hidden sm:table-cell">Last used</th>
+                <th class="th whitespace-nowrap hidden lg:table-cell">Expires</th>
                 <th class="th">Status</th>
                 <th class="th"></th>
               </tr>
@@ -239,14 +239,16 @@
             <tbody>
               {#each tokens as t (t.id)}
                 <tr class="row-line" data-testid="token-row">
-                  <td class="td font-medium text-text">
-                    {t.name}
-                    {#if who?.token_id === t.id}<span class="chip ml-2">this browser</span>{/if}
+                  <td class="td font-medium text-text max-w-0 w-[30%]">
+                    <div class="flex items-center gap-2">
+                      <span class="truncate" title={t.name}>{t.name}</span>
+                      {#if who?.token_id === t.id}<span class="chip whitespace-nowrap">this browser</span>{/if}
+                    </div>
                   </td>
-                  <td class="td text-muted">{access(t.consumer)}</td>
-                  <td class="td text-muted hidden md:table-cell">{t.created_by}</td>
-                  <td class="td text-muted hidden sm:table-cell" title={t.last_used_at ?? ""}>{t.last_used_at ? timeAgo(t.last_used_at) : "Never"}</td>
-                  <td class="td text-muted hidden lg:table-cell">{when(t.expires_at)}</td>
+                  <td class="td text-muted max-w-0 w-[30%]"><span class="block truncate" title={access(t.consumer)}>{access(t.consumer)}</span></td>
+                  <td class="td text-muted max-w-0 w-[12%] hidden md:table-cell"><span class="block truncate" title={t.created_by}>{t.created_by}</span></td>
+                  <td class="td text-muted whitespace-nowrap hidden sm:table-cell" title={t.last_used_at ? formatTimestamp(t.last_used_at) : undefined}>{t.last_used_at ? timeAgo(t.last_used_at) : "Never"}</td>
+                  <td class="td text-muted whitespace-nowrap hidden lg:table-cell" title={formatTimestamp(t.expires_at)}>{when(t.expires_at)}</td>
                   <td class="td"><span class="chip" style="color:var(--color-{statusTone[t.status] ?? 'idle'})">{t.status}</span></td>
                   <td class="td text-right whitespace-nowrap">
                     {#if t.status === "active"}
@@ -274,18 +276,18 @@
               <tr class="border-b border-line">
                 <th class="th">For</th>
                 <th class="th">Access</th>
-                <th class="th hidden md:table-cell">Invited by</th>
-                <th class="th">Expires</th>
+                <th class="th whitespace-nowrap hidden md:table-cell">Invited by</th>
+                <th class="th whitespace-nowrap">Expires</th>
                 <th class="th"></th>
               </tr>
             </thead>
             <tbody>
               {#each invites as inv (inv.id)}
                 <tr class="row-line" data-testid="invite-row">
-                  <td class="td font-medium text-text">{inv.name}</td>
-                  <td class="td text-muted">{access(inv.consumer)}</td>
-                  <td class="td text-muted hidden md:table-cell">{inv.created_by}</td>
-                  <td class="td text-muted">{new Date(inv.expires_at).toLocaleString()}</td>
+                  <td class="td font-medium text-text max-w-0 w-[30%]"><span class="block truncate" title={inv.name}>{inv.name}</span></td>
+                  <td class="td text-muted max-w-0 w-[30%]"><span class="block truncate" title={access(inv.consumer)}>{access(inv.consumer)}</span></td>
+                  <td class="td text-muted max-w-0 w-[12%] hidden md:table-cell"><span class="block truncate" title={inv.created_by}>{inv.created_by}</span></td>
+                  <td class="td text-muted whitespace-nowrap" title={formatTimestamp(inv.expires_at)}>{when(inv.expires_at)}</td>
                   <td class="td text-right"><button class="btn btn-ghost !px-3 !py-1.5 text-xs" onclick={() => (cancelling = inv)} aria-label="Cancel invite for {inv.name}">Cancel</button></td>
                 </tr>
               {/each}
