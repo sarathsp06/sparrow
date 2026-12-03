@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -266,7 +267,7 @@ func TestWebhookService_RetryDelivery(t *testing.T) {
 	inserter.On("BatchInsertTx", mock.Anything, mock.Anything, mock.MatchedBy(func(jobs []river.JobArgs) bool { return len(jobs) == 1 })).
 		Return(nil)
 
-	ids, count, err := service.RetryDelivery(ctx, consumer, deliveryID.String(), "", false)
+	ids, count, err := service.RetryDelivery(ctx, consumer, deliveryID.String(), "", false, false)
 
 	assert.NoError(t, err)
 	assert.Equal(t, int32(1), count)
@@ -290,7 +291,7 @@ func TestWebhookService_RetryDeliveryInFlight(t *testing.T) {
 	repo.On("GetWebhookByID", mock.Anything, mock.Anything, webhookID, "default").Return(&store.WebhookRegistration{ID: webhookID, Consumer: "default"}, nil)
 	repo.On("ResetDeliveriesForRetry", mock.Anything, []uuid.UUID{deliveryID}).Return([]uuid.UUID(nil), nil)
 
-	_, _, err := service.RetryDelivery(ctx, "default", deliveryID.String(), "", true)
+	_, _, err := service.RetryDelivery(ctx, "default", deliveryID.String(), "", true, false)
 	var svcErr *svcerrors.ServiceError
 	if !errors.As(err, &svcErr) || svcErr.Status != svcerrors.FailedPrecondition {
 		t.Fatalf("err = %v, want FailedPrecondition", err)
@@ -315,13 +316,79 @@ func TestWebhookService_RetryDeliveryRetryingPassesClaimer(t *testing.T) {
 	repo.On("ResetDeliveriesForRetry", mock.Anything, []uuid.UUID{deliveryID}).Return([]uuid.UUID{deliveryID}, nil)
 	inserter.On("BatchInsertTx", mock.Anything, mock.Anything, mock.MatchedBy(func(jobs []river.JobArgs) bool { return len(jobs) == 1 })).Return(nil)
 
-	ids, count, err := service.RetryDelivery(ctx, "default", deliveryID.String(), "", false)
+	ids, count, err := service.RetryDelivery(ctx, "default", deliveryID.String(), "", false, false)
 
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), count)
 	assert.Equal(t, []string{deliveryID.String()}, ids)
 	assert.True(t, repo.gotClaim, "the service must pass a claimer, or a retrying delivery is never retried")
 	inserter.AssertExpectations(t)
+}
+
+// With respectTTL a retry queues each delivery with its stored expiry, so one
+// whose TTL passed (for example while a pause held it) expires instead of
+// being sent. Without it, retries never expire, as before.
+func TestWebhookService_RetryDeliveryRespectTTL(t *testing.T) {
+	passed := time.Now().Add(-time.Minute).Truncate(time.Microsecond)
+	running := time.Now().Add(time.Minute).Truncate(time.Microsecond)
+	for _, respectTTL := range []bool{false, true} {
+		t.Run(fmt.Sprintf("respectTTL=%v", respectTTL), func(t *testing.T) {
+			repo := new(mockRepo)
+			inserter := new(mockJobInserter)
+			service := NewWebhookService(inserter, repo, nil)
+			webhookID := uuid.New()
+			paused := &store.WebhookDelivery{ID: uuid.New(), WebhookID: webhookID, EventID: uuid.New(), Status: store.StatusPaused, ExpiresAt: passed}
+			failed := &store.WebhookDelivery{ID: uuid.New(), WebhookID: webhookID, EventID: uuid.New(), Status: store.StatusFailed, ExpiresAt: running}
+			ids := []uuid.UUID{paused.ID, failed.ID}
+			want := map[string]time.Time{paused.ID.String(): store.NoExpiryTime, failed.ID.String(): store.NoExpiryTime}
+			if respectTTL {
+				want = map[string]time.Time{paused.ID.String(): passed, failed.ID.String(): running}
+			}
+
+			repo.On("GetWebhookByID", mock.Anything, mock.Anything, webhookID, "default").Return(&store.WebhookRegistration{ID: webhookID, Consumer: "default"}, nil)
+			repo.On("GetRetriableDeliveries", mock.Anything, mock.Anything, webhookID, "default", false).Return([]*store.WebhookDelivery{paused, failed}, nil)
+			repo.On("ResetDeliveriesForRetry", mock.Anything, ids).Return(ids, nil)
+			got := map[string]time.Time{}
+			inserter.On("BatchInsertTx", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+				for _, j := range args.Get(2).([]river.JobArgs) {
+					w := j.(*queue.WebhookArgs)
+					got[w.DeliveryID] = w.ExpiresAt
+				}
+			}).Return(nil)
+
+			_, count, err := service.RetryDelivery(testContext(), "default", "", webhookID.String(), false, respectTTL)
+
+			require.NoError(t, err)
+			assert.Equal(t, int32(2), count)
+			require.Len(t, got, len(want))
+			for id, w := range want {
+				assert.True(t, got[id].Equal(w), "delivery %s queued with ExpiresAt %v, want %v", id, got[id], w)
+			}
+		})
+	}
+}
+
+// A batch retry hands respect_ttl to its job, which applies it per delivery.
+func TestWebhookService_RetryDeliveriesPassesRespectTTL(t *testing.T) {
+	for _, respectTTL := range []bool{false, true} {
+		repo := &mockRepo{}
+		inserter := &mockJobInserter{}
+		svc := NewWebhookService(inserter, repo, nil)
+		id := uuid.New()
+		repo.On("GetBatchJob", mock.Anything, mock.Anything, id).Return(&store.BatchJob{
+			ID: id, JobType: store.BatchTypeDeliveryRetry, Status: store.BatchStatusPending, ExpiresAt: time.Now().Add(time.Hour),
+		}, nil)
+		repo.On("UpdateBatchJobStatus", mock.Anything, id, mock.Anything, mock.Anything).Return(nil)
+		var got *queue.BatchJobArgs
+		inserter.On("Insert", mock.Anything, mock.MatchedBy(func(a river.JobArgs) bool {
+			got, _ = a.(*queue.BatchJobArgs)
+			return true
+		})).Return(&rivertype.JobInsertResult{}, nil)
+
+		require.NoError(t, svc.RetryDeliveries(testContext(), BatchScope{Consumer: "default"}, id.String(), respectTTL))
+		require.NotNil(t, got)
+		assert.Equal(t, respectTTL, got.RespectTTL)
+	}
 }
 
 func TestWebhookService_ListDeliveries_Pagination(t *testing.T) {

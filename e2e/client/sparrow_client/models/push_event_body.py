@@ -27,8 +27,8 @@ class PushEventBody:
         expires_at (datetime.datetime | Unset): RFC 3339 deadline for delivering the occurrence. A delivery attempt that
             would start after it is not made and the delivery fails as expired. Unlike ttl_seconds it is fixed at push, so a
             fan-out that runs late (after an outage, a restart or a backed-up queue) cannot extend it. Must be in the future
-            and after scheduled_at; not allowed with ttl_seconds (400). Manual retries ignore it, and a re-push of the
-            occurrence has no expiry.
+            and after scheduled_at; not allowed with ttl_seconds (400). Manual retries ignore it unless they set
+            respect_ttl; a re-push of the occurrence has no expiry.
         idempotency_key (str | Unset): Client-supplied deduplication key, unique per consumer. A push whose key matches
             an earlier event in the same consumer still returns 201, with duplicate: true and the original event_id, and
             creates no event or deliveries. The key is kept as long as the event (see SPARROW_EVENT_RETENTION_DAYS).
@@ -41,7 +41,7 @@ class PushEventBody:
             from then. At most one year ahead (400 beyond that). Replays of a scheduled occurrence are immediate.
         ttl_seconds (int | Unset): Time-to-live in seconds, counted from fan-out. A delivery attempt that would start
             after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries
-            ignore it. For a deadline that a late fan-out cannot extend, use expires_at instead.
+            ignore it unless they set respect_ttl. For a deadline that a late fan-out cannot extend, use expires_at instead.
     """
 
     payload: PushEventBodyPayload

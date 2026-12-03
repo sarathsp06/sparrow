@@ -7,13 +7,17 @@ import httpx
 from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.error_model import ErrorModel
+from ...models.retry_options_body import RetryOptionsBody
 from ...models.retry_output_body import RetryOutputBody
-from ...types import Response
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     delivery_id: str,
+    *,
+    body: RetryOptionsBody | Unset = UNSET,
 ) -> dict[str, Any]:
+    headers: dict[str, Any] = {}
 
     _kwargs: dict[str, Any] = {
         "method": "post",
@@ -22,6 +26,12 @@ def _get_kwargs(
         ),
     }
 
+    if not isinstance(body, Unset):
+        _kwargs["json"] = body.to_dict()
+
+    headers["Content-Type"] = "application/json"
+
+    _kwargs["headers"] = headers
     return _kwargs
 
 
@@ -79,6 +89,7 @@ def sync_detailed(
     delivery_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RetryOptionsBody | Unset = UNSET,
 ) -> Response[ErrorModel | RetryOutputBody]:
     """Retry a single delivery (any consumer)
 
@@ -87,7 +98,8 @@ def sync_detailed(
     Portal tokens: not allowed.
 
     Args:
-        delivery_id (str): Delivery id (UUID).
+        delivery_id (str): Delivery id (UUID) to retry.
+        body (RetryOptionsBody | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -99,6 +111,7 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         delivery_id=delivery_id,
+        body=body,
     )
 
     response = client.get_httpx_client().request(
@@ -112,6 +125,7 @@ def sync(
     delivery_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RetryOptionsBody | Unset = UNSET,
 ) -> ErrorModel | RetryOutputBody | None:
     """Retry a single delivery (any consumer)
 
@@ -120,7 +134,8 @@ def sync(
     Portal tokens: not allowed.
 
     Args:
-        delivery_id (str): Delivery id (UUID).
+        delivery_id (str): Delivery id (UUID) to retry.
+        body (RetryOptionsBody | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -133,6 +148,7 @@ def sync(
     return sync_detailed(
         delivery_id=delivery_id,
         client=client,
+        body=body,
     ).parsed
 
 
@@ -140,6 +156,7 @@ async def asyncio_detailed(
     delivery_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RetryOptionsBody | Unset = UNSET,
 ) -> Response[ErrorModel | RetryOutputBody]:
     """Retry a single delivery (any consumer)
 
@@ -148,7 +165,8 @@ async def asyncio_detailed(
     Portal tokens: not allowed.
 
     Args:
-        delivery_id (str): Delivery id (UUID).
+        delivery_id (str): Delivery id (UUID) to retry.
+        body (RetryOptionsBody | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -160,6 +178,7 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         delivery_id=delivery_id,
+        body=body,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -171,6 +190,7 @@ async def asyncio(
     delivery_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RetryOptionsBody | Unset = UNSET,
 ) -> ErrorModel | RetryOutputBody | None:
     """Retry a single delivery (any consumer)
 
@@ -179,7 +199,8 @@ async def asyncio(
     Portal tokens: not allowed.
 
     Args:
-        delivery_id (str): Delivery id (UUID).
+        delivery_id (str): Delivery id (UUID) to retry.
+        body (RetryOptionsBody | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -193,5 +214,6 @@ async def asyncio(
         await asyncio_detailed(
             delivery_id=delivery_id,
             client=client,
+            body=body,
         )
     ).parsed

@@ -87,7 +87,7 @@ type DeliveryManager interface {
 	GetDeliveryStatus(ctx context.Context, deliveryID string, consumer string) (*store.WebhookDelivery, error)
 	GetDeliveryAttempts(ctx context.Context, deliveryID string, consumer string) ([]*store.WebhookHealthEvent, error)
 	ListDeliveries(ctx context.Context, filter store.DeliveryFilter) (*DeliveryPage, error)
-	RetryDelivery(ctx context.Context, consumer string, deliveryID string, webhookID string, force bool) ([]string, int32, error)
+	RetryDelivery(ctx context.Context, consumer string, deliveryID string, webhookID string, force, respectTTL bool) ([]string, int32, error)
 }
 
 // HealthManager exposes per-webhook and aggregate health.
@@ -101,7 +101,7 @@ type BatchManager interface {
 	RePushEvents(ctx context.Context, scope BatchScope, repushID string) error
 	GetRepushStatus(ctx context.Context, scope BatchScope, repushID string) (*store.BatchJob, error)
 	CancelRepush(ctx context.Context, scope BatchScope, repushID string) error
-	RetryDeliveries(ctx context.Context, scope BatchScope, retryID string) error
+	RetryDeliveries(ctx context.Context, scope BatchScope, retryID string, respectTTL bool) error
 	GetRetryStatus(ctx context.Context, scope BatchScope, retryID string) (*store.BatchJob, error)
 	CancelRetry(ctx context.Context, scope BatchScope, retryID string) error
 }

@@ -181,7 +181,7 @@ export interface paths {
         put?: never;
         /**
          * Retry a single delivery
-         * @description Queues one delivery for another round of attempts right away: it is reset to pending and gets up to max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with force to resend it) and for one that is pending or being sent right now (retry it once that attempt finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not idempotent: each call queues another round.
+         * @description Queues one delivery for another round of attempts right away: it is reset to pending and gets up to max_attempts new attempts, without TTL expiry unless respect_ttl is true. Works for failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with force to resend it) and for one that is pending or being sent right now (retry it once that attempt finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not idempotent: each call queues another round.
          *
          *     Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs with SPARROW_PORTAL_RETRY=false (then 403).
          */
@@ -2719,7 +2719,7 @@ export interface components {
             readonly $schema?: string;
             /**
              * Format: date-time
-             * @description RFC 3339 deadline for delivering the occurrence. A delivery attempt that would start after it is not made and the delivery fails as expired. Unlike ttl_seconds it is fixed at push, so a fan-out that runs late (after an outage, a restart or a backed-up queue) cannot extend it. Must be in the future and after scheduled_at; not allowed with ttl_seconds (400). Manual retries ignore it, and a re-push of the occurrence has no expiry.
+             * @description RFC 3339 deadline for delivering the occurrence. A delivery attempt that would start after it is not made and the delivery fails as expired. Unlike ttl_seconds it is fixed at push, so a fan-out that runs late (after an outage, a restart or a backed-up queue) cannot extend it. Must be in the future and after scheduled_at; not allowed with ttl_seconds (400). Manual retries ignore it unless they set respect_ttl; a re-push of the occurrence has no expiry.
              */
             expires_at?: string;
             /** @description Client-supplied deduplication key, unique per consumer. A push whose key matches an earlier event in the same consumer still returns 201, with duplicate: true and the original event_id, and creates no event or deliveries. The key is kept as long as the event (see SPARROW_EVENT_RETENTION_DAYS). */
@@ -2743,7 +2743,7 @@ export interface components {
             scheduled_at?: string;
             /**
              * Format: int64
-             * @description Time-to-live in seconds, counted from fan-out. A delivery attempt that would start after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries ignore it. For a deadline that a late fan-out cannot extend, use expires_at instead.
+             * @description Time-to-live in seconds, counted from fan-out. A delivery attempt that would start after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries ignore it unless they set respect_ttl. For a deadline that a late fan-out cannot extend, use expires_at instead.
              */
             ttl_seconds?: number;
         };
@@ -2964,6 +2964,8 @@ export interface components {
              * @example https://example.com/schemas/RetryBatchInputBody.json
              */
             readonly $schema?: string;
+            /** @description true keeps the expiry each delivery got from its event's ttl_seconds or expires_at: a delivery whose expiry has passed fails as expired instead of being sent (it still counts as queued), and the new attempts stop at the expiry. false (default) retries without expiry. Use it to send what a pause held without sending events that are no longer wanted. */
+            respect_ttl?: boolean;
             /** @description retry_id returned by an earlier GET .../deliveries?prepare_retry=true call. */
             retry_id: string;
         };
@@ -2976,8 +2978,20 @@ export interface components {
             readonly $schema?: string;
             /** @description false (default) retries deliveries in status failed, pending, retrying or paused. true retries every delivery of the webhook, including successful and expired ones, which resends them. */
             force?: boolean;
+            /** @description true keeps the expiry each delivery got from its event's ttl_seconds or expires_at: a delivery whose expiry has passed fails as expired instead of being sent (it still counts as queued), and the new attempts stop at the expiry. false (default) retries without expiry. Use it to send what a pause held without sending events that are no longer wanted. */
+            respect_ttl?: boolean;
             /** @description Webhook id (UUID) whose deliveries to retry. */
             webhook_id: string;
+        };
+        RetryOptionsBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RetryOptionsBody.json
+             */
+            readonly $schema?: string;
+            /** @description true keeps the expiry each delivery got from its event's ttl_seconds or expires_at: a delivery whose expiry has passed fails as expired instead of being sent (it still counts as queued), and the new attempts stop at the expiry. false (default) retries without expiry. Use it to send what a pause held without sending events that are no longer wanted. */
+            respect_ttl?: boolean;
         };
         RetryOutputBody: {
             /**
@@ -3964,7 +3978,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RetryOptionsBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -5876,12 +5894,16 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Delivery id (UUID). */
+                /** @description Delivery id (UUID) to retry. */
                 delivery_id: string;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RetryOptionsBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

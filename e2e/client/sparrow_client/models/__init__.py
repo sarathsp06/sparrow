@@ -130,6 +130,7 @@ from .resume_subscription_output_body_template_missing_key import ResumeSubscrip
 from .resume_webhook_output_body import ResumeWebhookOutputBody
 from .retry_batch_input_body import RetryBatchInputBody
 from .retry_deliveries_by_webhook_input_body import RetryDeliveriesByWebhookInputBody
+from .retry_options_body import RetryOptionsBody
 from .retry_output_body import RetryOutputBody
 from .rotate_webhook_secret_output_body import RotateWebhookSecretOutputBody
 from .schema_compatibility_item import SchemaCompatibilityItem
@@ -311,6 +312,7 @@ __all__ = (
     "ResumeWebhookOutputBody",
     "RetryBatchInputBody",
     "RetryDeliveriesByWebhookInputBody",
+    "RetryOptionsBody",
     "RetryOutputBody",
     "RotateWebhookSecretOutputBody",
     "SchemaCompatibilityItem",

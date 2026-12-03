@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -74,4 +75,68 @@ func TestEventTTL_ExpiresAtHoldsThroughLateFanOut(t *testing.T) {
 	assert.Equal(t, "success", waitForDelivery(t, c, ctx, consumer, later, settled).Status)
 	assert.Equal(t, "success", waitForDelivery(t, c, ctx, consumer, ttl, settled).Status, "ttl_seconds counts from fan-out")
 	assert.Len(t, rec.all(), 2)
+}
+
+// respect_ttl on the retry routes releases deliveries a pause held with
+// their expiry: one whose TTL passed during the pause expires instead of
+// being sent. Without it (and with no body at all) a retry sends it, as
+// before.
+func TestEventTTL_RespectTTLOnRetries(t *testing.T) {
+	env := setupEnv(t)
+	c := newRESTClient(t, env)
+	ctx := context.Background()
+	const consumer = "ttl-pause"
+
+	receiver, rec := startBodyRecorder(t)
+	registerEventType(t, c, ctx, "alert.raised")
+	webhookID := registerWebhookPipeline(t, c, ctx, consumer, "alert.raised", receiver.URL, 0)
+	resp, err := c.post(ctx, "/v1/consumers/"+consumer+"/webhooks/"+webhookID+":pause", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	short := map[string]any{"ttl_seconds": 2}
+	plain := pushExpiring(t, c, ctx, consumer, "alert.raised", short)
+	single := pushExpiring(t, c, ctx, consumer, "alert.raised", short)
+	global := pushExpiring(t, c, ctx, consumer, "alert.raised", short)
+	batched := pushExpiring(t, c, ctx, consumer, "alert.raised", short)
+	long := pushExpiring(t, c, ctx, consumer, "alert.raised", map[string]any{"ttl_seconds": 120})
+	held := map[string]string{}
+	for _, id := range []string{plain, single, global, batched, long} {
+		held[id] = waitForDelivery(t, c, ctx, consumer, id, func(d templateDelivery) bool { return d.Status == "paused" }).DeliveryID
+	}
+	time.Sleep(3 * time.Second) // the 2 s TTLs pass during the pause
+
+	resp, err = c.post(ctx, "/v1/consumers/"+consumer+"/webhooks/"+webhookID+":resume", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	retry := func(path string, body any) {
+		t.Helper()
+		resp, err := c.post(ctx, path, body, nil)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode, path)
+	}
+	retry("/v1/consumers/"+consumer+"/deliveries/"+held[plain]+":retry", nil)
+	assert.Equal(t, "success", waitForDelivery(t, c, ctx, consumer, plain, settled).Status, "a retry without a body ignores the TTL, as before")
+
+	retry("/v1/consumers/"+consumer+"/deliveries/"+held[single]+":retry", map[string]any{"respect_ttl": true})
+	assert.Equal(t, "expired", waitForDelivery(t, c, ctx, consumer, single, settled).Status)
+
+	retry("/v1/deliveries/"+held[global]+":retry", map[string]any{"respect_ttl": true})
+	assert.Equal(t, "expired", waitForDelivery(t, c, ctx, consumer, global, settled).Status)
+
+	var list struct {
+		RetryID string `json:"retry_id"`
+	}
+	q := url.Values{"status": {"paused"}, "webhook_id": {webhookID}, "prepare_retry": {"true"}}
+	_, err = c.get(ctx, "/v1/consumers/"+consumer+"/deliveries?"+q.Encode(), &list)
+	require.NoError(t, err)
+	require.NotEmpty(t, list.RetryID)
+	resp, err = c.post(ctx, "/v1/consumers/"+consumer+"/deliveries:retryBatch", map[string]any{"retry_id": list.RetryID, "respect_ttl": true}, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusAccepted, resp.StatusCode)
+	assert.Equal(t, "expired", waitForDelivery(t, c, ctx, consumer, batched, settled).Status)
+	assert.Equal(t, "success", waitForDelivery(t, c, ctx, consumer, long, settled).Status, "a delivery still within its TTL is sent")
+
+	assert.Len(t, rec.all(), 2, "only the plain retry and the event within its TTL reached the receiver")
 }

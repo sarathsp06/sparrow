@@ -96,6 +96,9 @@ func (WebhookArgs) Kind() string {
 type BatchJobArgs struct {
 	TenantID string `json:"tenant_id"`
 	BatchID  string `json:"batch_id"`
+	// RespectTTL makes a delivery retry queue each delivery with its stored
+	// expiry instead of none (respect_ttl on :retryBatch).
+	RespectTTL bool `json:"respect_ttl,omitempty"`
 }
 
 var _ river.JobArgsWithInsertOpts = (*BatchJobArgs)(nil)

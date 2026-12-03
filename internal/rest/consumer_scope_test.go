@@ -41,7 +41,7 @@ func (s *scopeRecorder) CancelRetry(_ context.Context, scope webhooks.BatchScope
 	return err
 }
 
-func (s *scopeRecorder) RetryDeliveries(_ context.Context, scope webhooks.BatchScope, _ string) error {
+func (s *scopeRecorder) RetryDeliveries(_ context.Context, scope webhooks.BatchScope, _ string, _ bool) error {
 	_, err := s.job(scope)
 	return err
 }

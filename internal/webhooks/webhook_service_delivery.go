@@ -154,8 +154,10 @@ func (s *WebhookService) ListDeliveries(ctx context.Context, filter store.Delive
 // retryChunkSize bounds each reset UPDATE and job BatchInsert of a retry.
 const retryChunkSize = 1000
 
-// RetryDelivery manually retries failed or pending webhook deliveries
-func (s *WebhookService) RetryDelivery(ctx context.Context, consumer string, deliveryID string, webhookID string, force bool) ([]string, int32, error) {
+// RetryDelivery manually retries failed or pending webhook deliveries.
+// Retried deliveries never expire, unless respectTTL keeps each one's stored
+// expiry: then one whose TTL has passed expires instead of being sent.
+func (s *WebhookService) RetryDelivery(ctx context.Context, consumer string, deliveryID string, webhookID string, force, respectTTL bool) ([]string, int32, error) {
 	s.logger.InfoContext(ctx, "Processing retry delivery request",
 		"delivery_id", deliveryID,
 		"webhook_id", webhookID,
@@ -248,12 +250,17 @@ func (s *WebhookService) RetryDelivery(ctx context.Context, consumer string, del
 	jobs := make(map[uuid.UUID]river.JobArgs, len(deliveriesToResubmit))
 	for i, delivery := range deliveriesToResubmit {
 		ids[i] = delivery.ID
-		// Manual retries never expire -- use far-future sentinel so TTL doesn't apply.
+		// Manual retries never expire -- use far-future sentinel so TTL
+		// doesn't apply -- unless respectTTL keeps the delivery's expiry.
+		expiresAt := store.NoExpiryTime
+		if respectTTL {
+			expiresAt = delivery.ExpiresAt
+		}
 		args := &queue.WebhookArgs{
 			DeliveryID:          delivery.ID.String(),
 			WebhookID:           delivery.WebhookID.String(),
 			EventID:             delivery.EventID.String(),
-			ExpiresAt:           store.NoExpiryTime,
+			ExpiresAt:           expiresAt,
 			Consumer:            webhook.Consumer,
 			TenantID:            tenantID.String(),
 			MaxAttempts:         delivery.MaxAttempts,
