@@ -9,11 +9,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sarathsp06/sparrow/internal/webhooks/store"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
-
-	"github.com/sarathsp06/sparrow/internal/webhooks/store"
 
 	_codes "go.opentelemetry.io/otel/codes"
 )
@@ -882,7 +881,7 @@ func (_d WebhookServiceInterfaceWithTracing) PauseWebhook(ctx context.Context, w
 }
 
 // PushEvent implements WebhookServiceInterface
-func (_d WebhookServiceInterfaceWithTracing) PushEvent(ctx context.Context, consumer string, event string, payload map[string]any, ttlSeconds int64, metadata map[string]string, labels map[string]string, idempotencyKey *string, scheduledAt *time.Time) (eventID string, isDuplicate bool, schemaValid bool, warnings []string, err error) {
+func (_d WebhookServiceInterfaceWithTracing) PushEvent(ctx context.Context, consumer string, event string, payload map[string]any, ttlSeconds int64, metadata map[string]string, labels map[string]string, idempotencyKey *string, scheduledAt *time.Time, expiresAt *time.Time) (eventID string, isDuplicate bool, schemaValid bool, warnings []string, err error) {
 	ctx, _span := otel.Tracer(_d._instance).Start(ctx, "WebhookServiceInterface.PushEvent")
 	defer func() {
 		if _d._spanDecorator != nil {
@@ -895,7 +894,8 @@ func (_d WebhookServiceInterfaceWithTracing) PushEvent(ctx context.Context, cons
 				"metadata":       metadata,
 				"labels":         labels,
 				"idempotencyKey": idempotencyKey,
-				"scheduledAt":    scheduledAt}, map[string]interface{}{
+				"scheduledAt":    scheduledAt,
+				"expiresAt":      expiresAt}, map[string]interface{}{
 				"eventID":     eventID,
 				"isDuplicate": isDuplicate,
 				"schemaValid": schemaValid,
@@ -912,7 +912,7 @@ func (_d WebhookServiceInterfaceWithTracing) PushEvent(ctx context.Context, cons
 
 		_span.End()
 	}()
-	return _d.WebhookServiceInterface.PushEvent(ctx, consumer, event, payload, ttlSeconds, metadata, labels, idempotencyKey, scheduledAt)
+	return _d.WebhookServiceInterface.PushEvent(ctx, consumer, event, payload, ttlSeconds, metadata, labels, idempotencyKey, scheduledAt, expiresAt)
 }
 
 // RePushEvent implements WebhookServiceInterface
@@ -1044,14 +1044,15 @@ func (_d WebhookServiceInterfaceWithTracing) ResumeWebhook(ctx context.Context, 
 }
 
 // RetryDeliveries implements WebhookServiceInterface
-func (_d WebhookServiceInterfaceWithTracing) RetryDeliveries(ctx context.Context, scope BatchScope, retryID string) (err error) {
+func (_d WebhookServiceInterfaceWithTracing) RetryDeliveries(ctx context.Context, scope BatchScope, retryID string, respectTTL bool) (err error) {
 	ctx, _span := otel.Tracer(_d._instance).Start(ctx, "WebhookServiceInterface.RetryDeliveries")
 	defer func() {
 		if _d._spanDecorator != nil {
 			_d._spanDecorator(_span, map[string]interface{}{
-				"ctx":     ctx,
-				"scope":   scope,
-				"retryID": retryID}, map[string]interface{}{
+				"ctx":        ctx,
+				"scope":      scope,
+				"retryID":    retryID,
+				"respectTTL": respectTTL}, map[string]interface{}{
 				"err": err})
 		} else if err != nil {
 			_span.RecordError(err)
@@ -1064,11 +1065,11 @@ func (_d WebhookServiceInterfaceWithTracing) RetryDeliveries(ctx context.Context
 
 		_span.End()
 	}()
-	return _d.WebhookServiceInterface.RetryDeliveries(ctx, scope, retryID)
+	return _d.WebhookServiceInterface.RetryDeliveries(ctx, scope, retryID, respectTTL)
 }
 
 // RetryDelivery implements WebhookServiceInterface
-func (_d WebhookServiceInterfaceWithTracing) RetryDelivery(ctx context.Context, consumer string, deliveryID string, webhookID string, force bool) (sa1 []string, i1 int32, err error) {
+func (_d WebhookServiceInterfaceWithTracing) RetryDelivery(ctx context.Context, consumer string, deliveryID string, webhookID string, force bool, respectTTL bool) (sa1 []string, i1 int32, err error) {
 	ctx, _span := otel.Tracer(_d._instance).Start(ctx, "WebhookServiceInterface.RetryDelivery")
 	defer func() {
 		if _d._spanDecorator != nil {
@@ -1077,7 +1078,8 @@ func (_d WebhookServiceInterfaceWithTracing) RetryDelivery(ctx context.Context, 
 				"consumer":   consumer,
 				"deliveryID": deliveryID,
 				"webhookID":  webhookID,
-				"force":      force}, map[string]interface{}{
+				"force":      force,
+				"respectTTL": respectTTL}, map[string]interface{}{
 				"sa1": sa1,
 				"i1":  i1,
 				"err": err})
@@ -1092,7 +1094,7 @@ func (_d WebhookServiceInterfaceWithTracing) RetryDelivery(ctx context.Context, 
 
 		_span.End()
 	}()
-	return _d.WebhookServiceInterface.RetryDelivery(ctx, consumer, deliveryID, webhookID, force)
+	return _d.WebhookServiceInterface.RetryDelivery(ctx, consumer, deliveryID, webhookID, force, respectTTL)
 }
 
 // RotateWebhookSecret implements WebhookServiceInterface

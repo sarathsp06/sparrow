@@ -40,6 +40,10 @@ type EventArgs struct {
 	// ScheduledAt delays the fan-out: River holds the job until then.
 	// Zero means run immediately.
 	ScheduledAt time.Time `json:"scheduled_at,omitzero"`
+	// ExpiresAt is the event's deadline (expires_at on push): every
+	// delivery expires then, however late the fan-out runs. Zero means
+	// none; TTLSeconds then decides.
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
 }
 
 var _ river.JobArgsWithInsertOpts = (*EventArgs)(nil)
@@ -92,6 +96,9 @@ func (WebhookArgs) Kind() string {
 type BatchJobArgs struct {
 	TenantID string `json:"tenant_id"`
 	BatchID  string `json:"batch_id"`
+	// RespectTTL makes a delivery retry queue each delivery with its stored
+	// expiry instead of none (respect_ttl on :retryBatch).
+	RespectTTL bool `json:"respect_ttl,omitempty"`
 }
 
 var _ river.JobArgsWithInsertOpts = (*BatchJobArgs)(nil)

@@ -61,7 +61,7 @@ func TestBatchJobsStayInTheirConsumer(t *testing.T) {
 			return svc.CancelRetry(testContext(), scope, id)
 		}},
 		{"RetryDeliveries", func(svc *WebhookService, scope BatchScope, id string) error {
-			return svc.RetryDeliveries(testContext(), scope, id)
+			return svc.RetryDeliveries(testContext(), scope, id, false)
 		}},
 	}
 	for _, op := range ops {

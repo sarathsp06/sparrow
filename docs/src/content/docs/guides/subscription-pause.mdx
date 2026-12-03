@@ -86,7 +86,10 @@ window. In the UI, resuming a subscription that held deliveries offers
 <Aside type="note" title="How long held deliveries last">
 A paused delivery is kept until it is retried, or until
 `SPARROW_EVENT_RETENTION_DAYS` removes its event. Like any manual retry,
-retrying a paused delivery sends it even if the event's TTL has passed.
+retrying a paused delivery sends it even if the event's TTL has passed. To
+keep the TTL, add `"respect_ttl": true` to the retry (here, next to
+`retry_id`): a held delivery whose `ttl_seconds` or `expires_at` has passed
+then expires instead of being sent.
 </Aside>
 
 ## Pausing from an import

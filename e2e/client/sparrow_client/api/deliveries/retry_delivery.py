@@ -7,14 +7,18 @@ import httpx
 from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.error_model import ErrorModel
+from ...models.retry_options_body import RetryOptionsBody
 from ...models.retry_output_body import RetryOutputBody
-from ...types import Response
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     consumer: str,
     delivery_id: str,
+    *,
+    body: RetryOptionsBody | Unset = UNSET,
 ) -> dict[str, Any]:
+    headers: dict[str, Any] = {}
 
     _kwargs: dict[str, Any] = {
         "method": "post",
@@ -24,6 +28,12 @@ def _get_kwargs(
         ),
     }
 
+    if not isinstance(body, Unset):
+        _kwargs["json"] = body.to_dict()
+
+    headers["Content-Type"] = "application/json"
+
+    _kwargs["headers"] = headers
     return _kwargs
 
 
@@ -82,16 +92,17 @@ def sync_detailed(
     delivery_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RetryOptionsBody | Unset = UNSET,
 ) -> Response[ErrorModel | RetryOutputBody]:
     """Retry a single delivery
 
      Queues one delivery for another round of attempts right away: it is reset to pending and gets up to
-    max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying
-    deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now
-    rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with
-    force to resend it) and for one that is pending or being sent right now (retry it once that attempt
-    finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not
-    idempotent: each call queues another round.
+    max_attempts new attempts, without TTL expiry unless respect_ttl is true. Works for failed, expired,
+    paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so
+    it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the
+    bulk route with force to resend it) and for one that is pending or being sent right now (retry it
+    once that attempt finishes). If the webhook or subscription is still paused the delivery is held as
+    paused again. Not idempotent: each call queues another round.
 
     Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs
     with SPARROW_PORTAL_RETRY=false (then 403).
@@ -99,6 +110,7 @@ def sync_detailed(
     Args:
         consumer (str): Consumer the delivery belongs to.
         delivery_id (str): Delivery id (UUID) to retry.
+        body (RetryOptionsBody | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -111,6 +123,7 @@ def sync_detailed(
     kwargs = _get_kwargs(
         consumer=consumer,
         delivery_id=delivery_id,
+        body=body,
     )
 
     response = client.get_httpx_client().request(
@@ -125,16 +138,17 @@ def sync(
     delivery_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RetryOptionsBody | Unset = UNSET,
 ) -> ErrorModel | RetryOutputBody | None:
     """Retry a single delivery
 
      Queues one delivery for another round of attempts right away: it is reset to pending and gets up to
-    max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying
-    deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now
-    rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with
-    force to resend it) and for one that is pending or being sent right now (retry it once that attempt
-    finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not
-    idempotent: each call queues another round.
+    max_attempts new attempts, without TTL expiry unless respect_ttl is true. Works for failed, expired,
+    paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so
+    it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the
+    bulk route with force to resend it) and for one that is pending or being sent right now (retry it
+    once that attempt finishes). If the webhook or subscription is still paused the delivery is held as
+    paused again. Not idempotent: each call queues another round.
 
     Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs
     with SPARROW_PORTAL_RETRY=false (then 403).
@@ -142,6 +156,7 @@ def sync(
     Args:
         consumer (str): Consumer the delivery belongs to.
         delivery_id (str): Delivery id (UUID) to retry.
+        body (RetryOptionsBody | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -155,6 +170,7 @@ def sync(
         consumer=consumer,
         delivery_id=delivery_id,
         client=client,
+        body=body,
     ).parsed
 
 
@@ -163,16 +179,17 @@ async def asyncio_detailed(
     delivery_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RetryOptionsBody | Unset = UNSET,
 ) -> Response[ErrorModel | RetryOutputBody]:
     """Retry a single delivery
 
      Queues one delivery for another round of attempts right away: it is reset to pending and gets up to
-    max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying
-    deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now
-    rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with
-    force to resend it) and for one that is pending or being sent right now (retry it once that attempt
-    finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not
-    idempotent: each call queues another round.
+    max_attempts new attempts, without TTL expiry unless respect_ttl is true. Works for failed, expired,
+    paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so
+    it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the
+    bulk route with force to resend it) and for one that is pending or being sent right now (retry it
+    once that attempt finishes). If the webhook or subscription is still paused the delivery is held as
+    paused again. Not idempotent: each call queues another round.
 
     Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs
     with SPARROW_PORTAL_RETRY=false (then 403).
@@ -180,6 +197,7 @@ async def asyncio_detailed(
     Args:
         consumer (str): Consumer the delivery belongs to.
         delivery_id (str): Delivery id (UUID) to retry.
+        body (RetryOptionsBody | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -192,6 +210,7 @@ async def asyncio_detailed(
     kwargs = _get_kwargs(
         consumer=consumer,
         delivery_id=delivery_id,
+        body=body,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -204,16 +223,17 @@ async def asyncio(
     delivery_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RetryOptionsBody | Unset = UNSET,
 ) -> ErrorModel | RetryOutputBody | None:
     """Retry a single delivery
 
      Queues one delivery for another round of attempts right away: it is reset to pending and gets up to
-    max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying
-    deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now
-    rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with
-    force to resend it) and for one that is pending or being sent right now (retry it once that attempt
-    finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not
-    idempotent: each call queues another round.
+    max_attempts new attempts, without TTL expiry unless respect_ttl is true. Works for failed, expired,
+    paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so
+    it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the
+    bulk route with force to resend it) and for one that is pending or being sent right now (retry it
+    once that attempt finishes). If the webhook or subscription is still paused the delivery is held as
+    paused again. Not idempotent: each call queues another round.
 
     Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs
     with SPARROW_PORTAL_RETRY=false (then 403).
@@ -221,6 +241,7 @@ async def asyncio(
     Args:
         consumer (str): Consumer the delivery belongs to.
         delivery_id (str): Delivery id (UUID) to retry.
+        body (RetryOptionsBody | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -235,5 +256,6 @@ async def asyncio(
             consumer=consumer,
             delivery_id=delivery_id,
             client=client,
+            body=body,
         )
     ).parsed

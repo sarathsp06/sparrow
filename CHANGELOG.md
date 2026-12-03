@@ -22,6 +22,8 @@ migrations run on startup.
 
 ### Added
 
+- `POST .../events` accepts `expires_at`, an RFC 3339 deadline for delivering the event. Unlike `ttl_seconds`, which counts from fan-out, it is fixed at push: an event whose fan-out is delayed by an outage, a restart or a backed-up queue still expires on time. It cannot be combined with `ttl_seconds` and must be in the future and after `scheduled_at` (400 otherwise).
+- The delivery retry routes (`POST .../deliveries/{delivery_id}:retry`, `POST .../deliveries:retry`, `POST /v1/deliveries/{delivery_id}:retry`) and `POST .../deliveries:retryBatch` accept `respect_ttl`. With `true`, each delivery keeps the expiry it got from `ttl_seconds` or `expires_at`, so releasing deliveries that a pause held no longer sends events whose TTL has passed: those expire instead. Without it, retries ignore the TTL as before.
 - `GET /v1/capabilities` reports the server `version` (already in `GET /health`). The console shows it at the bottom of the sidebar, with the UI's own build version when the two differ.
 
 ### Fixed

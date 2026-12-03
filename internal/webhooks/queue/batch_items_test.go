@@ -267,7 +267,7 @@ func TestProcessDeliveryRetry(t *testing.T) {
 	w := &BatchJobWorker{deliveryRepo: deliveries, webhookRepo: webhooks, jobInserter: ins, logger: slog.Default()}
 
 	processed, failed := w.processDeliveryRetry(context.Background(), uuid.New(), uuid.New(), "acme",
-		[]string{ok.String(), "bad", uuid.NewString(), orphan.String(), inFlight.String()})
+		[]string{ok.String(), "bad", uuid.NewString(), orphan.String(), inFlight.String()}, false)
 
 	if processed != 1 || failed != 4 {
 		t.Fatalf("processed=%d failed=%d, want 1 retried and 4 failed (bad id, missing delivery, missing webhook, in flight)", processed, failed)
@@ -282,6 +282,32 @@ func TestProcessDeliveryRetry(t *testing.T) {
 	if !isWebhook || args.DeliveryID != ok.String() || args.SubscriptionID != subID.String() ||
 		args.MaxAttempts != 3 || args.RetryBackoffSeconds != 5 || !args.ExpiresAt.Equal(store.NoExpiryTime) {
 		t.Fatalf("queued %#v, want a never-expiring retry with the webhook's attempts and backoff", ins.jobs[0])
+	}
+}
+
+// With respectTTL a batch retry, the usual way to send what a pause held,
+// queues each delivery with its stored expiry; without it, with none.
+func TestProcessDeliveryRetryRespectTTL(t *testing.T) {
+	passed := time.Now().Add(-time.Minute).Truncate(time.Microsecond)
+	for _, respectTTL := range []bool{false, true} {
+		webhookID, id := uuid.New(), uuid.New()
+		deliveries := &scriptedDeliveryRepo{deliveries: map[uuid.UUID]*store.WebhookDelivery{
+			id: {ID: id, WebhookID: webhookID, EventID: uuid.New(), Status: store.StatusPaused, ExpiresAt: passed},
+		}}
+		webhooks := &scriptedWebhookRepo{webhooks: map[uuid.UUID]*store.WebhookRegistration{webhookID: {ID: webhookID, Consumer: "acme"}}}
+		ins := &recordingInserter{}
+		w := &BatchJobWorker{deliveryRepo: deliveries, webhookRepo: webhooks, jobInserter: ins, logger: slog.Default()}
+
+		if processed, failed := w.processDeliveryRetry(context.Background(), uuid.New(), uuid.New(), "acme", []string{id.String()}, respectTTL); processed != 1 || failed != 0 {
+			t.Fatalf("respectTTL=%v: processed=%d failed=%d, want 1 and 0", respectTTL, processed, failed)
+		}
+		want := store.NoExpiryTime
+		if respectTTL {
+			want = passed
+		}
+		if got := ins.jobs[0].(*WebhookArgs).ExpiresAt; !got.Equal(want) {
+			t.Errorf("respectTTL=%v: queued with ExpiresAt %v, want %v", respectTTL, got, want)
+		}
 	}
 }
 
@@ -304,7 +330,7 @@ func TestProcessDeliveryRetryReplacesWaitingRetry(t *testing.T) {
 	w := &BatchJobWorker{deliveryRepo: deliveries, webhookRepo: webhooks, jobInserter: ins, logger: slog.Default()}
 
 	processed, failed := w.processDeliveryRetry(context.Background(), uuid.New(), uuid.New(), "acme",
-		[]string{waiting.String(), running.String(), pending.String()})
+		[]string{waiting.String(), running.String(), pending.String()}, false)
 
 	if processed != 1 || failed != 2 {
 		t.Fatalf("processed=%d failed=%d, want the waiting one retried and the running and pending ones skipped", processed, failed)
@@ -338,7 +364,7 @@ func TestProcessDeliveryRetryWriteFailures(t *testing.T) {
 		"reset fails":   newWorker(errFake, false),
 		"enqueue fails": newWorker(nil, true),
 	} {
-		if processed, failed := w.processDeliveryRetry(context.Background(), uuid.New(), uuid.New(), "", []string{id.String()}); processed != 0 || failed != 1 {
+		if processed, failed := w.processDeliveryRetry(context.Background(), uuid.New(), uuid.New(), "", []string{id.String()}, false); processed != 0 || failed != 1 {
 			t.Errorf("%s: processed=%d failed=%d, want the item failed", name, processed, failed)
 		}
 		// The reset and the job commit together: a failed enqueue leaves

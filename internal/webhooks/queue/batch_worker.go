@@ -130,7 +130,7 @@ func (w *BatchJobWorker) Work(ctx context.Context, job *river.Job[BatchJobArgs])
 	case store.BatchTypeEventRepush:
 		processed, failed = w.processEventRepush(ctx, tenantID, batchID, items)
 	case store.BatchTypeDeliveryRetry:
-		processed, failed = w.processDeliveryRetry(ctx, tenantID, batchID, batch.Consumer, items)
+		processed, failed = w.processDeliveryRetry(ctx, tenantID, batchID, batch.Consumer, items, args.RespectTTL)
 	default:
 		if statusErr := w.setTerminalStatus(ctx, tenantID, batchID, store.BatchStatusFailed); statusErr != nil {
 			w.logger.ErrorContext(ctx, "Failed to mark batch failed", "error", statusErr, "batch_id", args.BatchID)
@@ -280,8 +280,9 @@ func (w *BatchJobWorker) processEventRepush(ctx context.Context, tenantID, batch
 	return processed, failed
 }
 
-// processDeliveryRetry resets and re-enqueues each delivery for retry.
-func (w *BatchJobWorker) processDeliveryRetry(ctx context.Context, tenantID, batchID uuid.UUID, consumer string, itemIDs []string) (processed, failed int) {
+// processDeliveryRetry resets and re-enqueues each delivery for retry. With
+// respectTTL each keeps its stored expiry; otherwise none expires.
+func (w *BatchJobWorker) processDeliveryRetry(ctx context.Context, tenantID, batchID uuid.UUID, consumer string, itemIDs []string, respectTTL bool) (processed, failed int) {
 	for i, idStr := range itemIDs {
 		if ctx.Err() != nil {
 			return processed, failed // job timed out or is shutting down
@@ -333,14 +334,18 @@ func (w *BatchJobWorker) processDeliveryRetry(ctx context.Context, tenantID, bat
 
 		// Reset the delivery and queue its job in one transaction, so a
 		// cancel or crash in between leaves neither. Manual batch retries
-		// never expire -- use far-future sentinel so TTL doesn't apply.
+		// never expire unless respectTTL asks to keep the delivery's expiry.
+		expiresAt := store.NoExpiryTime
+		if respectTTL {
+			expiresAt = delivery.ExpiresAt
+		}
 		job := &WebhookArgs{
 			TenantID:            tenantID.String(),
 			DeliveryID:          deliveryID.String(),
 			WebhookID:           delivery.WebhookID.String(),
 			SubscriptionID:      subID,
 			EventID:             delivery.EventID.String(),
-			ExpiresAt:           store.NoExpiryTime,
+			ExpiresAt:           expiresAt,
 			Consumer:            webhook.Consumer,
 			MaxAttempts:         webhook.MaxDeliveryAttempts(),
 			RetryBackoffSeconds: webhook.RetryBackoffSeconds,

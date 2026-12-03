@@ -22,7 +22,7 @@ func TestE2E_ScheduledEvent(t *testing.T) {
 	eventID, _, _, _, err := env.webhookSvc.PushEvent(
 		ctx, "sched-ns", "sched.event",
 		map[string]any{"hello": "later"},
-		0, nil, nil, nil, &when,
+		0, nil, nil, nil, &when, nil,
 	)
 	require.NoError(t, err, "push scheduled event")
 

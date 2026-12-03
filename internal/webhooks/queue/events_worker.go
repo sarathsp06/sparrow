@@ -105,11 +105,13 @@ func (w *EventProcessingWorker) Work(ctx context.Context, job *river.Job[EventAr
 		"event", args.Event,
 	)
 
-	// Calculate expiry: TTL=0 means no expiry (far-future sentinel).
-	var expiresAt time.Time
-	if args.TTLSeconds <= 0 {
-		expiresAt = store.NoExpiryTime
-	} else {
+	// Calculate expiry: a deadline set at push is kept as is, a TTL counts
+	// from now, and neither means no expiry (far-future sentinel).
+	expiresAt := store.NoExpiryTime
+	switch {
+	case !args.ExpiresAt.IsZero():
+		expiresAt = args.ExpiresAt
+	case args.TTLSeconds > 0:
 		expiresAt = time.Now().Add(time.Duration(args.TTLSeconds) * time.Second)
 	}
 

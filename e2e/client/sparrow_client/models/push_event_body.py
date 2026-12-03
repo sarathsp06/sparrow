@@ -24,6 +24,11 @@ class PushEventBody:
         payload (PushEventBodyPayload): Event payload, a JSON object. Validated softly against the event type's JSON
             Schema if one is registered. The whole request body is limited to 1 MiB (413 above that).
         schema (str | Unset): A URL to the JSON Schema for this object.
+        expires_at (datetime.datetime | Unset): RFC 3339 deadline for delivering the occurrence. A delivery attempt that
+            would start after it is not made and the delivery fails as expired. Unlike ttl_seconds it is fixed at push, so a
+            fan-out that runs late (after an outage, a restart or a backed-up queue) cannot extend it. Must be in the future
+            and after scheduled_at; not allowed with ttl_seconds (400). Manual retries ignore it unless they set
+            respect_ttl; a re-push of the occurrence has no expiry.
         idempotency_key (str | Unset): Client-supplied deduplication key, unique per consumer. A push whose key matches
             an earlier event in the same consumer still returns 201, with duplicate: true and the original event_id, and
             creates no event or deliveries. The key is kept as long as the event (see SPARROW_EVENT_RETENTION_DAYS).
@@ -36,11 +41,12 @@ class PushEventBody:
             from then. At most one year ahead (400 beyond that). Replays of a scheduled occurrence are immediate.
         ttl_seconds (int | Unset): Time-to-live in seconds, counted from fan-out. A delivery attempt that would start
             after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries
-            ignore it.
+            ignore it unless they set respect_ttl. For a deadline that a late fan-out cannot extend, use expires_at instead.
     """
 
     payload: PushEventBodyPayload
     schema: str | Unset = UNSET
+    expires_at: datetime.datetime | Unset = UNSET
     idempotency_key: str | Unset = UNSET
     labels: PushEventBodyLabels | Unset = UNSET
     metadata: PushEventBodyMetadata | Unset = UNSET
@@ -51,6 +57,10 @@ class PushEventBody:
         payload = self.payload.to_dict()
 
         schema = self.schema
+
+        expires_at: str | Unset = UNSET
+        if not isinstance(self.expires_at, Unset):
+            expires_at = self.expires_at.isoformat()
 
         idempotency_key = self.idempotency_key
 
@@ -77,6 +87,8 @@ class PushEventBody:
         )
         if schema is not UNSET:
             field_dict["$schema"] = schema
+        if expires_at is not UNSET:
+            field_dict["expires_at"] = expires_at
         if idempotency_key is not UNSET:
             field_dict["idempotency_key"] = idempotency_key
         if labels is not UNSET:
@@ -100,6 +112,13 @@ class PushEventBody:
         payload = PushEventBodyPayload.from_dict(d.pop("payload"))
 
         schema = d.pop("$schema", UNSET)
+
+        _expires_at = d.pop("expires_at", UNSET)
+        expires_at: datetime.datetime | Unset
+        if isinstance(_expires_at, Unset):
+            expires_at = UNSET
+        else:
+            expires_at = datetime.datetime.fromisoformat(_expires_at)
 
         idempotency_key = d.pop("idempotency_key", UNSET)
 
@@ -129,6 +148,7 @@ class PushEventBody:
         push_event_body = cls(
             payload=payload,
             schema=schema,
+            expires_at=expires_at,
             idempotency_key=idempotency_key,
             labels=labels,
             metadata=metadata,

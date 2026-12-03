@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
@@ -126,5 +127,70 @@ func TestEventWorkerFanOutIsIdempotent(t *testing.T) {
 	want := FanOutDeliveryID(eventID, subs[0].Subscription.ID).String()
 	if got := jobs.jobs[0].(*WebhookArgs).DeliveryID; got != want {
 		t.Fatalf("job delivery ID = %s, want %s", got, want)
+	}
+}
+
+// capturingFanOutRepo commits every delivery it is given and keeps them.
+type capturingFanOutRepo struct {
+	store.DeliveryRepository
+	created []*store.WebhookDelivery
+}
+
+func (r *capturingFanOutRepo) CreateFanOutDeliveries(ctx context.Context, _ uuid.UUID, deliveries []*store.WebhookDelivery, enqueue store.FanOutEnqueuer) ([]*store.WebhookDelivery, error) {
+	if err := enqueue(ctx, nil, deliveries); err != nil {
+		return nil, err
+	}
+	r.created = append(r.created, deliveries...)
+	return deliveries, nil
+}
+
+// Fan-out gives every delivery, held or queued, the deadline set at push
+// (expires_at), even when it runs after the deadline; a TTL still counts
+// from fan-out, and neither means no expiry.
+func TestEventWorkerFanOutExpiry(t *testing.T) {
+	deadline := time.Now().Add(-time.Second).Truncate(time.Microsecond)
+	for name, tc := range map[string]struct {
+		args     EventArgs
+		min, max time.Duration // window around now for a TTL; unused otherwise
+		want     time.Time
+	}{
+		"deadline passed before fan-out": {args: EventArgs{ExpiresAt: deadline}, want: deadline},
+		"ttl counts from fan-out":        {args: EventArgs{TTLSeconds: 60}, min: 59 * time.Second, max: 61 * time.Second},
+		"neither":                        {want: store.NoExpiryTime},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eventID := uuid.New()
+			subs := []*store.SubscriptionWithWebhook{
+				{Subscription: &store.EventSubscription{ID: uuid.New()}, Webhook: &store.WebhookRegistration{ID: uuid.New(), Active: true}},
+				{Subscription: &store.EventSubscription{ID: uuid.New()}, Webhook: &store.WebhookRegistration{ID: uuid.New(), Active: false}},
+			}
+			deliveries := &capturingFanOutRepo{}
+			jobs := &recordingTxInserter{}
+			w := &EventProcessingWorker{
+				logger: slog.Default(), eventRepo: fanOutEventRepo{}, subscriptionRepo: fanOutSubRepo{subs: subs},
+				deliveryRepo: deliveries, jobInserter: jobs,
+			}
+			args := tc.args
+			args.TenantID, args.EventID, args.Consumer, args.Event = uuid.NewString(), eventID.String(), "acme", "order.created"
+			before := time.Now()
+			if err := w.Work(context.Background(), &river.Job[EventArgs]{JobRow: &rivertype.JobRow{Metadata: []byte(`{}`)}, Args: args}); err != nil {
+				t.Fatalf("Work: %v", err)
+			}
+			if len(deliveries.created) != 2 || len(jobs.jobs) != 1 {
+				t.Fatalf("created %d deliveries and %d jobs, want 2 and 1", len(deliveries.created), len(jobs.jobs))
+			}
+			got := []time.Time{deliveries.created[0].ExpiresAt, deliveries.created[1].ExpiresAt, jobs.jobs[0].(*WebhookArgs).ExpiresAt}
+			for _, g := range got {
+				if tc.max > 0 {
+					if g.Before(before.Add(tc.min)) || g.After(time.Now().Add(tc.max)) {
+						t.Errorf("ExpiresAt = %v, want fan-out time + TTL", g)
+					}
+					continue
+				}
+				if !g.Equal(tc.want) {
+					t.Errorf("ExpiresAt = %v, want %v", g, tc.want)
+				}
+			}
+		})
 	}
 }

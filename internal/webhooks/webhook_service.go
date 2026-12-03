@@ -59,7 +59,7 @@ type EventManager interface {
 	// PushEvent returns (eventID, isDuplicate, schemaValid, warnings, err).
 	// isDuplicate is true when idempotencyKey matched an existing event; the
 	// other fields then describe that existing event, not a new one.
-	PushEvent(ctx context.Context, consumer string, event string, payload map[string]any, ttlSeconds int64, metadata map[string]string, labels map[string]string, idempotencyKey *string, scheduledAt *time.Time) (eventID string, isDuplicate bool, schemaValid bool, warnings []string, err error)
+	PushEvent(ctx context.Context, consumer string, event string, payload map[string]any, ttlSeconds int64, metadata map[string]string, labels map[string]string, idempotencyKey *string, scheduledAt *time.Time, expiresAt *time.Time) (eventID string, isDuplicate bool, schemaValid bool, warnings []string, err error)
 	RePushEvent(ctx context.Context, eventID string) (string, []string, error)
 	GetEventRecord(ctx context.Context, eventID string) (*store.EventRecord, int32, int32, int32, int32, error)
 	ListEventReports(ctx context.Context, filter store.EventReportFilter) (*EventReportPage, error)
@@ -87,7 +87,7 @@ type DeliveryManager interface {
 	GetDeliveryStatus(ctx context.Context, deliveryID string, consumer string) (*store.WebhookDelivery, error)
 	GetDeliveryAttempts(ctx context.Context, deliveryID string, consumer string) ([]*store.WebhookHealthEvent, error)
 	ListDeliveries(ctx context.Context, filter store.DeliveryFilter) (*DeliveryPage, error)
-	RetryDelivery(ctx context.Context, consumer string, deliveryID string, webhookID string, force bool) ([]string, int32, error)
+	RetryDelivery(ctx context.Context, consumer string, deliveryID string, webhookID string, force, respectTTL bool) ([]string, int32, error)
 }
 
 // HealthManager exposes per-webhook and aggregate health.
@@ -101,7 +101,7 @@ type BatchManager interface {
 	RePushEvents(ctx context.Context, scope BatchScope, repushID string) error
 	GetRepushStatus(ctx context.Context, scope BatchScope, repushID string) (*store.BatchJob, error)
 	CancelRepush(ctx context.Context, scope BatchScope, repushID string) error
-	RetryDeliveries(ctx context.Context, scope BatchScope, retryID string) error
+	RetryDeliveries(ctx context.Context, scope BatchScope, retryID string, respectTTL bool) error
 	GetRetryStatus(ctx context.Context, scope BatchScope, retryID string) (*store.BatchJob, error)
 	CancelRetry(ctx context.Context, scope BatchScope, retryID string) error
 }

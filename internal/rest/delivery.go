@@ -15,7 +15,8 @@ import (
 type retryBatchInput struct {
 	Consumer string `path:"consumer" doc:"Consumer the job belongs to. A job snapshotted for another consumer answers 404; a job snapshotted across all consumers is reachable under any consumer, except with a portal token."`
 	Body     struct {
-		RetryID string `json:"retry_id" required:"true" doc:"retry_id returned by an earlier GET .../deliveries?prepare_retry=true call."`
+		RetryID    string `json:"retry_id" required:"true" doc:"retry_id returned by an earlier GET .../deliveries?prepare_retry=true call."`
+		RespectTTL bool   `json:"respect_ttl,omitempty" doc:"true keeps the expiry each delivery got from its event's ttl_seconds or expires_at: a delivery whose expiry has passed fails as expired instead of being sent (it still counts as queued), and the new attempts stop at the expiry. false (default) retries without expiry. Use it to send what a pause held without sending events that are no longer wanted."`
 	}
 }
 
@@ -128,13 +129,30 @@ type listDeliveriesOutput struct {
 type retryDeliveryInput struct {
 	Consumer   string `path:"consumer" doc:"Consumer the delivery belongs to."`
 	DeliveryID string `path:"delivery_id" doc:"Delivery id (UUID) to retry."`
+	Body       *retryOptionsBody
+}
+
+// retryOptionsBody is the optional body of the single-delivery retry routes.
+type retryOptionsBody struct {
+	RespectTTL bool `json:"respect_ttl,omitempty" doc:"true keeps the expiry each delivery got from its event's ttl_seconds or expires_at: a delivery whose expiry has passed fails as expired instead of being sent (it still counts as queued), and the new attempts stop at the expiry. false (default) retries without expiry. Use it to send what a pause held without sending events that are no longer wanted."`
+}
+
+// respectTTL reports whether an optional retry body asked for respect_ttl.
+func (b *retryOptionsBody) respectTTL() bool {
+	return b != nil && b.RespectTTL
+}
+
+type retryDeliveryGlobalInput struct {
+	DeliveryID string `path:"delivery_id" doc:"Delivery id (UUID) to retry."`
+	Body       *retryOptionsBody
 }
 
 type retryDeliveriesByWebhookInput struct {
 	Consumer string `path:"consumer" doc:"Consumer the webhook belongs to."`
 	Body     struct {
-		WebhookID string `json:"webhook_id" required:"true" doc:"Webhook id (UUID) whose deliveries to retry."`
-		Force     bool   `json:"force,omitempty" doc:"false (default) retries deliveries in status failed, pending, retrying or paused. true retries every delivery of the webhook, including successful and expired ones, which resends them."`
+		WebhookID  string `json:"webhook_id" required:"true" doc:"Webhook id (UUID) whose deliveries to retry."`
+		Force      bool   `json:"force,omitempty" doc:"false (default) retries deliveries in status failed, pending, retrying or paused. true retries every delivery of the webhook, including successful and expired ones, which resends them."`
+		RespectTTL bool   `json:"respect_ttl,omitempty" doc:"true keeps the expiry each delivery got from its event's ttl_seconds or expires_at: a delivery whose expiry has passed fails as expired instead of being sent (it still counts as queued), and the new attempts stop at the expiry. false (default) retries without expiry. Use it to send what a pause held without sending events that are no longer wanted."`
 	}
 }
 
@@ -212,12 +230,12 @@ func registerDeliveryRoutes(api huma.API, svc deliveryRouteService) {
 		Method:      http.MethodPost,
 		Path:        "/v1/consumers/{consumer}/deliveries/{delivery_id}:retry",
 		Summary:     "Retry a single delivery",
-		Description: "Queues one delivery for another round of attempts right away: it is reset to pending and gets up to max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with force to resend it) and for one that is pending or being sent right now (retry it once that attempt finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not idempotent: each call queues another round.\n\n" +
+		Description: "Queues one delivery for another round of attempts right away: it is reset to pending and gets up to max_attempts new attempts, without TTL expiry unless respect_ttl is true. Works for failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with force to resend it) and for one that is pending or being sent right now (retry it once that attempt finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not idempotent: each call queues another round.\n\n" +
 			"Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs with SPARROW_PORTAL_RETRY=false (then 403).",
 		Errors: []int{400, 404, 409},
 		Tags:   []string{"Deliveries"},
 	}, func(ctx context.Context, in *retryDeliveryInput) (*retryOutput, error) {
-		ids, count, err := svc.RetryDelivery(ctx, in.Consumer, in.DeliveryID, "", false)
+		ids, count, err := svc.RetryDelivery(ctx, in.Consumer, in.DeliveryID, "", false, in.Body.respectTTL())
 		if err != nil {
 			return nil, mapError(ctx, err, "failed to retry delivery")
 		}
@@ -237,7 +255,7 @@ func registerDeliveryRoutes(api huma.API, svc deliveryRouteService) {
 		Errors: []int{400, 404},
 		Tags:   []string{"Deliveries"},
 	}, func(ctx context.Context, in *retryDeliveriesByWebhookInput) (*retryOutput, error) {
-		ids, count, err := svc.RetryDelivery(ctx, in.Consumer, "", in.Body.WebhookID, in.Body.Force)
+		ids, count, err := svc.RetryDelivery(ctx, in.Consumer, "", in.Body.WebhookID, in.Body.Force, in.Body.RespectTTL)
 		if err != nil {
 			return nil, mapError(ctx, err, "failed to retry deliveries")
 		}
@@ -286,7 +304,7 @@ func registerDeliveryRoutes(api huma.API, svc deliveryRouteService) {
 		Tags:          []string{"Deliveries"},
 		DefaultStatus: http.StatusAccepted,
 	}, func(ctx context.Context, in *retryBatchInput) (*batchJobOutput, error) {
-		if err := svc.RetryDeliveries(ctx, batchScope(ctx, in.Consumer), in.Body.RetryID); err != nil {
+		if err := svc.RetryDeliveries(ctx, batchScope(ctx, in.Consumer), in.Body.RetryID, in.Body.RespectTTL); err != nil {
 			return nil, mapError(ctx, err, "failed to start retry job")
 		}
 		job, err := svc.GetRetryStatus(ctx, batchScope(ctx, in.Consumer), in.Body.RetryID)
@@ -380,8 +398,8 @@ func registerDeliveryRoutes(api huma.API, svc deliveryRouteService) {
 		Description: "Same as retryDelivery, for a delivery in any consumer.\n\nPortal tokens: not allowed.",
 		Errors:      []int{400, 404, 409},
 		Tags:        []string{"Deliveries"},
-	}, func(ctx context.Context, in *deliveryIDOnlyInput) (*retryOutput, error) {
-		ids, count, err := svc.RetryDelivery(ctx, "", in.DeliveryID, "", false)
+	}, func(ctx context.Context, in *retryDeliveryGlobalInput) (*retryOutput, error) {
+		ids, count, err := svc.RetryDelivery(ctx, "", in.DeliveryID, "", false, in.Body.respectTTL())
 		if err != nil {
 			return nil, mapError(ctx, err, "failed to retry delivery")
 		}

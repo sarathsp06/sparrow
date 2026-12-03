@@ -120,8 +120,9 @@ def sync_detailed(
     400.
 
     Failures: 404 for an unregistered event type (unless SPARROW_AUTO_REGISTER_EVENTS=true), 409 for an
-    inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels or a
-    scheduled_at over a year ahead, 413 for a body over SPARROW_MAX_BODY_BYTES.
+    inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels, a
+    scheduled_at over a year ahead, or an expires_at that is not in the future, not after scheduled_at
+    or sent with ttl_seconds, 413 for a body over SPARROW_MAX_BODY_BYTES.
 
     Portal tokens: not allowed (pushing is the producer's job).
 
@@ -177,8 +178,9 @@ def sync(
     400.
 
     Failures: 404 for an unregistered event type (unless SPARROW_AUTO_REGISTER_EVENTS=true), 409 for an
-    inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels or a
-    scheduled_at over a year ahead, 413 for a body over SPARROW_MAX_BODY_BYTES.
+    inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels, a
+    scheduled_at over a year ahead, or an expires_at that is not in the future, not after scheduled_at
+    or sent with ttl_seconds, 413 for a body over SPARROW_MAX_BODY_BYTES.
 
     Portal tokens: not allowed (pushing is the producer's job).
 
@@ -229,8 +231,9 @@ async def asyncio_detailed(
     400.
 
     Failures: 404 for an unregistered event type (unless SPARROW_AUTO_REGISTER_EVENTS=true), 409 for an
-    inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels or a
-    scheduled_at over a year ahead, 413 for a body over SPARROW_MAX_BODY_BYTES.
+    inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels, a
+    scheduled_at over a year ahead, or an expires_at that is not in the future, not after scheduled_at
+    or sent with ttl_seconds, 413 for a body over SPARROW_MAX_BODY_BYTES.
 
     Portal tokens: not allowed (pushing is the producer's job).
 
@@ -284,8 +287,9 @@ async def asyncio(
     400.
 
     Failures: 404 for an unregistered event type (unless SPARROW_AUTO_REGISTER_EVENTS=true), 409 for an
-    inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels or a
-    scheduled_at over a year ahead, 413 for a body over SPARROW_MAX_BODY_BYTES.
+    inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels, a
+    scheduled_at over a year ahead, or an expires_at that is not in the future, not after scheduled_at
+    or sent with ttl_seconds, 413 for a body over SPARROW_MAX_BODY_BYTES.
 
     Portal tokens: not allowed (pushing is the producer's job).
 
