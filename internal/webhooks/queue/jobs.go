@@ -40,6 +40,10 @@ type EventArgs struct {
 	// ScheduledAt delays the fan-out: River holds the job until then.
 	// Zero means run immediately.
 	ScheduledAt time.Time `json:"scheduled_at,omitzero"`
+	// ExpiresAt is the event's deadline (expires_at on push): every
+	// delivery expires then, however late the fan-out runs. Zero means
+	// none; TTLSeconds then decides.
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
 }
 
 var _ river.JobArgsWithInsertOpts = (*EventArgs)(nil)

@@ -186,7 +186,8 @@ type listEventTypesOutput struct {
 
 type pushEventBody struct {
 	Payload        map[string]any    `json:"payload" required:"true" doc:"Event payload, a JSON object. Validated softly against the event type's JSON Schema if one is registered. The whole request body is limited to 1 MiB (413 above that)."`
-	TTLSeconds     int64             `json:"ttl_seconds,omitempty" doc:"Time-to-live in seconds, counted from fan-out. A delivery attempt that would start after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries ignore it."`
+	TTLSeconds     int64             `json:"ttl_seconds,omitempty" doc:"Time-to-live in seconds, counted from fan-out. A delivery attempt that would start after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries ignore it. For a deadline that a late fan-out cannot extend, use expires_at instead."`
+	ExpiresAt      *time.Time        `json:"expires_at,omitempty" doc:"RFC 3339 deadline for delivering the occurrence. A delivery attempt that would start after it is not made and the delivery fails as expired. Unlike ttl_seconds it is fixed at push, so a fan-out that runs late (after an outage, a restart or a backed-up queue) cannot extend it. Must be in the future and after scheduled_at; not allowed with ttl_seconds (400). Manual retries ignore it, and a re-push of the occurrence has no expiry."`
 	Metadata       map[string]string `json:"metadata,omitempty" doc:"Arbitrary key/value metadata stored with the occurrence."`
 	Labels         map[string]string `json:"labels,omitempty" doc:"Key/value labels a subscription's label_filters match against to decide which subscriptions receive this occurrence. At most 20 pairs; keys up to 64 characters of letters, digits, '.', '_' and '-'; values up to 256 characters."`
 	IdempotencyKey *string           `json:"idempotency_key,omitempty" doc:"Client-supplied deduplication key, unique per consumer. A push whose key matches an earlier event in the same consumer still returns 201, with duplicate: true and the original event_id, and creates no event or deliveries. The key is kept as long as the event (see SPARROW_EVENT_RETENTION_DAYS)."`
@@ -517,13 +518,13 @@ func registerEventRoutes(api huma.API, svc eventRouteService) {
 		Description: "Records one occurrence of a registered event type and asynchronously fans it out to every subscription whose event name and label filters match. Returns 201 as soon as the event is stored and queued; delivery happens in the background, so check Deliveries for outcomes. A payload that fails the event type's JSON Schema is still accepted (schema_valid: false, with warnings).\n\n" +
 			"Idempotency: with idempotency_key, a repeat push with the same key in the same consumer returns 201 with duplicate: true and the original event_id, and creates nothing. Without a key every call creates a new event.\n\n" +
 			"Scheduling: with scheduled_at, the occurrence is stored immediately but fans out only at that time; until then it lists with no deliveries. A past time means immediate; more than one year ahead is 400.\n\n" +
-			"Failures: 404 for an unregistered event type (unless SPARROW_AUTO_REGISTER_EVENTS=true), 409 for an inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels or a scheduled_at over a year ahead, 413 for a body over SPARROW_MAX_BODY_BYTES.\n\n" +
+			"Failures: 404 for an unregistered event type (unless SPARROW_AUTO_REGISTER_EVENTS=true), 409 for an inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels, a scheduled_at over a year ahead, or an expires_at that is not in the future, not after scheduled_at or sent with ttl_seconds, 413 for a body over SPARROW_MAX_BODY_BYTES.\n\n" +
 			"Portal tokens: not allowed (pushing is the producer's job).",
 		Errors:        []int{400, 404, 409, 413},
 		Tags:          []string{"Events"},
 		DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *pushEventInput) (*pushEventOutput, error) {
-		eventID, isDuplicate, schemaValid, warnings, err := svc.PushEvent(ctx, in.Consumer, in.Event, in.Body.Payload, in.Body.TTLSeconds, in.Body.Metadata, in.Body.Labels, in.Body.IdempotencyKey, in.Body.ScheduledAt)
+		eventID, isDuplicate, schemaValid, warnings, err := svc.PushEvent(ctx, in.Consumer, in.Event, in.Body.Payload, in.Body.TTLSeconds, in.Body.Metadata, in.Body.Labels, in.Body.IdempotencyKey, in.Body.ScheduledAt, in.Body.ExpiresAt)
 		if err != nil {
 			return nil, mapError(ctx, err, "failed to push event")
 		}

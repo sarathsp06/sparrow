@@ -265,7 +265,7 @@ export interface paths {
          *
          *     Scheduling: with scheduled_at, the occurrence is stored immediately but fans out only at that time; until then it lists with no deliveries. A past time means immediate; more than one year ahead is 400.
          *
-         *     Failures: 404 for an unregistered event type (unless SPARROW_AUTO_REGISTER_EVENTS=true), 409 for an inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels or a scheduled_at over a year ahead, 413 for a body over SPARROW_MAX_BODY_BYTES.
+         *     Failures: 404 for an unregistered event type (unless SPARROW_AUTO_REGISTER_EVENTS=true), 409 for an inactive one, 400 for a reserved sparrow.* name, a name over 255 characters, invalid labels, a scheduled_at over a year ahead, or an expires_at that is not in the future, not after scheduled_at or sent with ttl_seconds, 413 for a body over SPARROW_MAX_BODY_BYTES.
          *
          *     Portal tokens: not allowed (pushing is the producer's job).
          */
@@ -2717,6 +2717,11 @@ export interface components {
              * @example https://example.com/schemas/PushEventBody.json
              */
             readonly $schema?: string;
+            /**
+             * Format: date-time
+             * @description RFC 3339 deadline for delivering the occurrence. A delivery attempt that would start after it is not made and the delivery fails as expired. Unlike ttl_seconds it is fixed at push, so a fan-out that runs late (after an outage, a restart or a backed-up queue) cannot extend it. Must be in the future and after scheduled_at; not allowed with ttl_seconds (400). Manual retries ignore it, and a re-push of the occurrence has no expiry.
+             */
+            expires_at?: string;
             /** @description Client-supplied deduplication key, unique per consumer. A push whose key matches an earlier event in the same consumer still returns 201, with duplicate: true and the original event_id, and creates no event or deliveries. The key is kept as long as the event (see SPARROW_EVENT_RETENTION_DAYS). */
             idempotency_key?: string;
             /** @description Key/value labels a subscription's label_filters match against to decide which subscriptions receive this occurrence. At most 20 pairs; keys up to 64 characters of letters, digits, '.', '_' and '-'; values up to 256 characters. */
@@ -2738,7 +2743,7 @@ export interface components {
             scheduled_at?: string;
             /**
              * Format: int64
-             * @description Time-to-live in seconds, counted from fan-out. A delivery attempt that would start after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries ignore it.
+             * @description Time-to-live in seconds, counted from fan-out. A delivery attempt that would start after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries ignore it. For a deadline that a late fan-out cannot extend, use expires_at instead.
              */
             ttl_seconds?: number;
         };

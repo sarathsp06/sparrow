@@ -36,6 +36,23 @@ const eventNameTooLong = "event name must be at most 255 characters"
 // reasonable retention window.
 const maxScheduleAhead = 365 * 24 * time.Hour
 
+// validateExpiresAt checks a push's expires_at deadline: it replaces
+// ttl_seconds rather than combining with it, and must leave time to deliver,
+// after now and after scheduled_at (already nil when in the past).
+func validateExpiresAt(expiresAt *time.Time, ttlSeconds int64, scheduledAt *time.Time, now time.Time) error {
+	switch {
+	case expiresAt == nil:
+		return nil
+	case ttlSeconds > 0:
+		return svcerrors.Error(svcerrors.InvalidArgument, "set either ttl_seconds or expires_at, not both")
+	case !expiresAt.After(now):
+		return svcerrors.Error(svcerrors.InvalidArgument, "expires_at must be in the future")
+	case scheduledAt != nil && !expiresAt.After(*scheduledAt):
+		return svcerrors.Error(svcerrors.InvalidArgument, "expires_at must be after scheduled_at")
+	}
+	return nil
+}
+
 // PushEvent pushes an event.
 // When idempotencyKey is non-nil and non-empty, duplicate detection is
 // performed: if an event with the same key already exists within the
@@ -44,7 +61,9 @@ const maxScheduleAhead = 365 * 24 * time.Hour
 // Re-push/re-enqueue flows pass nil, so they are never deduplicated.
 // A non-nil scheduledAt delays the fan-out (and so all deliveries) until
 // that time; a past or zero value means immediate.
-func (s *WebhookService) PushEvent(ctx context.Context, consumer string, event string, payload map[string]any, ttlSeconds int64, metadata map[string]string, labels map[string]string, idempotencyKey *string, scheduledAt *time.Time) (string, bool, bool, []string, error) {
+// A non-nil expiresAt is a deadline: no delivery attempt starts after it,
+// however late the fan-out runs. It excludes ttlSeconds.
+func (s *WebhookService) PushEvent(ctx context.Context, consumer string, event string, payload map[string]any, ttlSeconds int64, metadata map[string]string, labels map[string]string, idempotencyKey *string, scheduledAt *time.Time, expiresAt *time.Time) (string, bool, bool, []string, error) {
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(
 		attribute.String("consumer", consumer),
@@ -112,6 +131,11 @@ func (s *WebhookService) PushEvent(ctx context.Context, consumer string, event s
 		err := svcerrors.Error(svcerrors.InvalidArgument, "scheduled_at must be within one year from now")
 		span.RecordError(err)
 		span.SetStatus(otelcodes.Error, "scheduled_at too far in the future")
+		return "", false, false, nil, err
+	}
+	if err := validateExpiresAt(expiresAt, ttlSeconds, scheduledAt, now); err != nil {
+		span.RecordError(err)
+		span.SetStatus(otelcodes.Error, "invalid expires_at")
 		return "", false, false, nil, err
 	}
 
@@ -229,6 +253,9 @@ func (s *WebhookService) PushEvent(ctx context.Context, consumer string, event s
 		// retention) would expire it before it ever fires.
 		eventRecord.ExpiresAt = scheduledAt.Add(time.Duration(ttl) * time.Second)
 	}
+	if expiresAt != nil {
+		eventRecord.ExpiresAt = *expiresAt
+	}
 
 	eventArgs := queue.EventArgs{
 		EventID:    eventID,
@@ -242,6 +269,9 @@ func (s *WebhookService) PushEvent(ctx context.Context, consumer string, event s
 	}
 	if scheduledAt != nil {
 		eventArgs.ScheduledAt = *scheduledAt
+	}
+	if expiresAt != nil {
+		eventArgs.ExpiresAt = *expiresAt
 	}
 
 	// The event row and its processing job commit together: an event is
@@ -329,7 +359,7 @@ func (s *WebhookService) RePushEvent(ctx context.Context, eventID string) (strin
 	// Re-push through the standard PushEvent pipeline with nil idempotency key.
 	// This ensures re-pushes always create new events and are never deduplicated.
 	// This gives us: current schema validation, new event_id, fan-out to matching subscriptions.
-	newEventID, _, _, warnings, err := s.PushEvent(ctx, original.Consumer, original.Event, original.Payload, original.TTL, original.Metadata, original.Labels, nil, nil)
+	newEventID, _, _, warnings, err := s.PushEvent(ctx, original.Consumer, original.Event, original.Payload, original.TTL, original.Metadata, original.Labels, nil, nil, nil)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(otelcodes.Error, "re-push failed")

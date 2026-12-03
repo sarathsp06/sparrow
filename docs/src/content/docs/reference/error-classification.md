@@ -81,7 +81,7 @@ holds its deliveries instead of dropping them.
 Retries continue until:
 - The delivery succeeds
 - `max_retries + 1` attempts in total are exhausted (terminal `failed` status)
-- The event's `ttl_seconds` expires (terminal `expired` status)
+- The event's `ttl_seconds` or `expires_at` passes (terminal `expired` status)
 
 **Non-retryable** errors immediately mark the delivery as `failed` regardless of remaining retry budget.
 

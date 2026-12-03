@@ -22,6 +22,7 @@ migrations run on startup.
 
 ### Added
 
+- `POST .../events` accepts `expires_at`, an RFC 3339 deadline for delivering the event. Unlike `ttl_seconds`, which counts from fan-out, it is fixed at push: an event whose fan-out is delayed by an outage, a restart or a backed-up queue still expires on time. It cannot be combined with `ttl_seconds` and must be in the future and after `scheduled_at` (400 otherwise).
 - `GET /v1/capabilities` reports the server `version` (already in `GET /health`). The console shows it at the bottom of the sidebar, with the UI's own build version when the two differ.
 
 ### Fixed

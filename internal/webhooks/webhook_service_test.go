@@ -443,7 +443,7 @@ func TestWebhookService_PushEvent_AutoRegister(t *testing.T) {
 	repo.On("StoreEventAndEnqueue", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	inserter.On("BatchInsertTx", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
-	eventID, _, _, _, err := service.PushEvent(ctx, consumer, eventName, payload, 0, nil, nil, nil, nil)
+	eventID, _, _, _, err := service.PushEvent(ctx, consumer, eventName, payload, 0, nil, nil, nil, nil, nil)
 
 	assert.NoError(t, err)
 	assert.NotEmpty(t, eventID)
@@ -469,7 +469,7 @@ func TestWebhookService_PushEvent_ExistingEvent(t *testing.T) {
 	repo.On("StoreEventAndEnqueue", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	inserter.On("BatchInsertTx", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
-	eventID, _, _, _, err := service.PushEvent(ctx, consumer, eventName, payload, 0, nil, nil, nil, nil)
+	eventID, _, _, _, err := service.PushEvent(ctx, consumer, eventName, payload, 0, nil, nil, nil, nil, nil)
 
 	assert.NoError(t, err)
 	assert.NotEmpty(t, eventID)
@@ -503,7 +503,7 @@ func TestWebhookService_PushEvent_Scheduled(t *testing.T) {
 	// Future scheduled_at lands on the record, the job args and the
 	// River insert opts; TTL counts from the scheduled time.
 	when := time.Now().Add(2 * time.Hour).Truncate(time.Second)
-	_, _, _, _, err := service.PushEvent(ctx, "default", "user.created", nil, 600, nil, nil, nil, &when)
+	_, _, _, _, err := service.PushEvent(ctx, "default", "user.created", nil, 600, nil, nil, nil, &when, nil)
 	require.NoError(t, err)
 	require.NotNil(t, rec.ScheduledAt)
 	assert.True(t, rec.ScheduledAt.Equal(when))
@@ -514,18 +514,77 @@ func TestWebhookService_PushEvent_Scheduled(t *testing.T) {
 
 	// A past scheduled_at means immediate: nothing scheduled anywhere.
 	past := time.Now().Add(-time.Minute)
-	_, _, _, _, err = service.PushEvent(ctx, "default", "user.created", nil, 0, nil, nil, nil, &past)
+	_, _, _, _, err = service.PushEvent(ctx, "default", "user.created", nil, 0, nil, nil, nil, &past, nil)
 	require.NoError(t, err)
 	assert.Nil(t, rec.ScheduledAt)
 	assert.True(t, jobArgs[0].(queue.EventArgs).ScheduledAt.IsZero())
 
 	// Beyond the one-year cap is rejected before anything is stored.
 	far := time.Now().Add(maxScheduleAhead + time.Hour)
-	_, _, _, _, err = service.PushEvent(ctx, "default", "user.created", nil, 0, nil, nil, nil, &far)
+	_, _, _, _, err = service.PushEvent(ctx, "default", "user.created", nil, 0, nil, nil, nil, &far, nil)
 	require.Error(t, err)
 	var svcErr *svcerrors.ServiceError
 	require.ErrorAs(t, err, &svcErr)
 	assert.Equal(t, svcerrors.InvalidArgument, svcErr.Status)
+}
+
+// expires_at is a deadline fixed at push: it lands on the event row and on
+// the fan-out job, so a fan-out that runs late cannot extend it.
+func TestWebhookService_PushEvent_ExpiresAt(t *testing.T) {
+	repo := new(mockRepo)
+	inserter := new(mockJobInserter)
+	service := NewWebhookService(inserter, repo, nil)
+	ctx := testContext()
+
+	repo.On("GetEventByName", mock.Anything, mock.Anything, "user.created").Return(&store.EventRegistration{Name: "user.created", Active: true}, nil)
+	var rec *store.EventRecord
+	repo.On("StoreEventAndEnqueue", mock.Anything, mock.Anything, mock.MatchedBy(func(e *store.EventRecord) bool {
+		rec = e
+		return true
+	})).Return(nil)
+	var jobArgs []river.JobArgs
+	inserter.On("BatchInsertTx", mock.Anything, mock.Anything, mock.MatchedBy(func(a []river.JobArgs) bool {
+		jobArgs = a
+		return true
+	})).Return(nil)
+
+	deadline := time.Now().Add(10 * time.Minute).Truncate(time.Second)
+	_, _, _, _, err := service.PushEvent(ctx, "default", "user.created", nil, 0, nil, nil, nil, nil, &deadline)
+	require.NoError(t, err)
+	assert.True(t, rec.ExpiresAt.Equal(deadline), "the event row expires at the deadline")
+	assert.True(t, jobArgs[0].(queue.EventArgs).ExpiresAt.Equal(deadline), "the fan-out job carries the deadline")
+
+	// Scheduled before the deadline: the deadline still wins over any TTL math.
+	when := time.Now().Add(time.Minute).Truncate(time.Second)
+	_, _, _, _, err = service.PushEvent(ctx, "default", "user.created", nil, 0, nil, nil, nil, &when, &deadline)
+	require.NoError(t, err)
+	assert.True(t, rec.ExpiresAt.Equal(deadline))
+	assert.True(t, jobArgs[0].(queue.EventArgs).ExpiresAt.Equal(deadline))
+
+	// Without expires_at nothing changes: the job carries no deadline.
+	_, _, _, _, err = service.PushEvent(ctx, "default", "user.created", nil, 60, nil, nil, nil, nil, nil)
+	require.NoError(t, err)
+	assert.True(t, jobArgs[0].(queue.EventArgs).ExpiresAt.IsZero())
+
+	for name, tc := range map[string]struct {
+		ttl       int64
+		scheduled *time.Time
+		expires   time.Time
+	}{
+		"with ttl_seconds":      {ttl: 60, expires: deadline},
+		"in the past":           {expires: time.Now().Add(-time.Second)},
+		"before scheduled_at":   {scheduled: &deadline, expires: when},
+		"equal to scheduled_at": {scheduled: &deadline, expires: deadline},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec = nil
+			_, _, _, _, err := service.PushEvent(ctx, "default", "user.created", nil, tc.ttl, nil, nil, nil, tc.scheduled, &tc.expires)
+			var svcErr *svcerrors.ServiceError
+			require.ErrorAs(t, err, &svcErr)
+			assert.Equal(t, svcerrors.InvalidArgument, svcErr.Status)
+			assert.Nil(t, rec, "nothing is stored")
+		})
+	}
 }
 
 func TestWebhookService_PushEvent_InactiveEvent(t *testing.T) {
@@ -541,7 +600,7 @@ func TestWebhookService_PushEvent_InactiveEvent(t *testing.T) {
 		Active: false,
 	}, nil)
 
-	_, _, _, _, err := service.PushEvent(ctx, "default", "user.deleted", nil, 0, nil, nil, nil, nil)
+	_, _, _, _, err := service.PushEvent(ctx, "default", "user.deleted", nil, 0, nil, nil, nil, nil, nil)
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "inactive")
