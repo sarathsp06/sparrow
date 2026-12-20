@@ -27,7 +27,7 @@ migrations run on startup.
 ### Fixed
 
 - Tenant isolation for access tokens. `POST /v1/tokens` and `POST /v1/invites` now store the tenant the request runs as, and `/v1` and `/portal/api/` refuse a token on a request for another tenant (401, as for an unknown token). Before, a consumer token minted on one tenant opened another tenant's portal API, and the same `external_id` on two tenants returned one token. `external_id` is now per tenant, and token and invite lists, revocation and cancelling see only the request's tenant. `SPARROW_API_KEY` still works for every tenant.
-- Built with Go 1.27.4, which fixes a `net/http` vulnerability (GO-2026-6859) where a race on request headers with `MaxBytesReader` could crash an HTTP/1 server.
+- Built with Go 1.27.5 and `golang.org/x/net` v0.64.0. Go 1.27.4 fixed a `net/http` vulnerability (GO-2026-6859) where a race on request headers with `MaxBytesReader` could crash an HTTP/1 server. Go 1.27.5 and the `x/net` update fix six more advisories in `net/http` (HTTP/2), `encoding/json` and `mime/multipart` that `govulncheck` reports as reachable from the server and the delivery client: GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052.
 
 ## [v1.4.0] - 2026-11-07
 
