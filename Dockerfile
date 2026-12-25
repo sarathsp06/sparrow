@@ -22,7 +22,7 @@ RUN PUBLIC_APP_VERSION=${SEMVER} PUBLIC_API_URL=/ npm run build
 
 # Go build stage. Also pinned to the build host; the go build below
 # cross-compiles with GOOS/GOARCH from TARGETOS/TARGETARCH.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 RUN apk add --no-cache git
 

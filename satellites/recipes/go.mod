@@ -1,6 +1,6 @@
 module github.com/sarathsp06/sparrow/satellites/recipes
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/sarathsp06/sparrow/pkg/template v0.0.0-00010101000000-000000000000
