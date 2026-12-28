@@ -9,6 +9,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -185,4 +188,18 @@ func setupEnv(t *testing.T) *testEnv {
 	})
 
 	return env
+}
+
+// buildSatellite compiles satellites/<name> into a temp dir and returns the
+// binary path. Windows only runs files with an executable extension, and
+// "go build -o" does not add one.
+func buildSatellite(t *testing.T, name string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), name)
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	out, err := exec.Command("go", "build", "-o", bin, "github.com/sarathsp06/sparrow/satellites/"+name).CombinedOutput()
+	require.NoError(t, err, "go build satellites/%s: %s", name, out)
+	return bin
 }

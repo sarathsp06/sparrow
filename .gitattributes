@@ -1,3 +1,10 @@
 # Generated from api/openapi.yaml (make client-python); checked in because the
 # e2e suite imports it.
 e2e/client/** linguist-generated=true
+
+# Tests compare these byte for byte, so keep LF on Windows checkouts too.
+api/openapi.yaml text eol=lf
+pkg/signature/testdata/vectors.json text eol=lf
+
+# Shells reject CRLF.
+*.sh text eol=lf
