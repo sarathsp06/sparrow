@@ -21,16 +21,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// buildCLI compiles satellites/sparrow into a temp dir and returns the binary path.
-func buildCLI(t *testing.T) string {
-	t.Helper()
-	bin := filepath.Join(t.TempDir(), "sparrow")
-	cmd := exec.Command("go", "build", "-o", bin, "github.com/sarathsp06/sparrow/satellites/sparrow")
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, "go build satellites/sparrow: %s", out)
-	return bin
-}
-
 // runCLI executes the built binary against env's server and returns stdout.
 func runCLI(t *testing.T, env *testEnv, bin, consumer string, args ...string) string {
 	t.Helper()
@@ -54,7 +44,7 @@ func TestCLI_E2E(t *testing.T) {
 	env := setupEnv(t)
 	c := newRESTClient(t, env)
 	ctx := context.Background()
-	bin := buildCLI(t)
+	bin := buildSatellite(t, "sparrow")
 
 	const (
 		consumer  = "cli-e2e"
@@ -145,7 +135,7 @@ func TestCLI_E2E(t *testing.T) {
 func TestCLI_EventTypeExportImport(t *testing.T) {
 	dev, prod := setupEnv(t), setupEnv(t)
 	ctx := context.Background()
-	bin := buildCLI(t)
+	bin := buildSatellite(t, "sparrow")
 	devC := newRESTClient(t, dev)
 
 	for _, et := range []map[string]any{

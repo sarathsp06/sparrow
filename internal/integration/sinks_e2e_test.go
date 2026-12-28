@@ -107,15 +107,11 @@ func freePort(t *testing.T) int {
 
 // startSinksBinary builds and runs satellites/sparrow-sinks with the given config,
 // waiting until /healthz answers.
-func startSinksBinary(t *testing.T, ctx context.Context, configYAML string) (baseURL string) {
+func startSinksBinary(t *testing.T, configYAML string) (baseURL string) {
 	t.Helper()
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "sparrow-sinks")
-	build := exec.CommandContext(ctx, "go", "build", "-o", bin, "github.com/sarathsp06/sparrow/satellites/sparrow-sinks")
-	build.Stderr = os.Stderr
-	require.NoError(t, build.Run(), "build sparrow-sinks")
+	bin := buildSatellite(t, "sparrow-sinks")
 
-	cfgPath := filepath.Join(dir, "sinks.yaml")
+	cfgPath := filepath.Join(t.TempDir(), "sinks.yaml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(configYAML), 0o600))
 
 	cmd := exec.Command(bin, "--config", cfgPath)
@@ -187,7 +183,7 @@ email:
   from: sparrow@example.com
   to: [ops@example.com]
 `, sinksPort, webhookOut.HTTPConfig.WebhookSecret, smtpPort)
-	startSinksBinary(t, ctx, configYAML)
+	startSinksBinary(t, configYAML)
 
 	eventID := pushTestEvent(t, c, ctx, consumer, eventName)
 
@@ -267,7 +263,7 @@ func testOTLPSink(t *testing.T, signatureType string) {
 otlp:
   endpoint: %s
 `, sinksPort, credential, receiver.URL)
-	startSinksBinary(t, ctx, configYAML)
+	startSinksBinary(t, configYAML)
 
 	eventID := pushTestEvent(t, c, ctx, consumer, eventName)
 
