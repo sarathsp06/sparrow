@@ -52,8 +52,10 @@ COPY --from=frontend /build/internal/ui/dist/ /build/internal/ui/dist/
 
 # Build server (includes embedded UI via go:embed, runs migrations on startup)
 ARG VERSION=dev
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+# BuildKit sets these per target platform. No defaults: a default here overrides
+# BuildKit's value and puts the same binary in every platform's image.
+ARG TARGETOS
+ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -ldflags="-w -s -X github.com/sarathsp06/sparrow.Version=${VERSION}" \
     -trimpath \

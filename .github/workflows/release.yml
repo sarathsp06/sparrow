@@ -158,6 +158,18 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
 
+      # An image can be labelled arm64 and still hold an amd64 binary, so look at
+      # the binaries before pushing. The push below reuses these layers.
+      - name: Check binary architectures
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --build-arg SEMVER=${{ steps.version.outputs.VERSION }} \
+            --build-arg VERSION=${{ steps.version.outputs.VERSION }} \
+            --output type=local,dest="$RUNNER_TEMP/image" .
+          file "$RUNNER_TEMP"/image/*/app/server
+          file "$RUNNER_TEMP/image/linux_amd64/app/server" | grep -q 'x86-64'
+          file "$RUNNER_TEMP/image/linux_arm64/app/server" | grep -q 'aarch64'
+
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
