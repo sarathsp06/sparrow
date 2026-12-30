@@ -1,0 +1,83 @@
+---
+// Starlight's page title plus a button that copies the page as Markdown, to
+// paste into an AI agent. The Markdown comes from src/pages/[...slug].md.ts.
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+
+const { entry } = Astro.locals.starlightRoute;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+// The 404 page and drafts have no Markdown copy.
+const markdownUrl = entry.id === '404' || entry.data.draft ? null : `${base}${entry.id}.md`;
+---
+
+<Default />
+{markdownUrl && (
+  <div class="page-markdown print:hidden" data-pagefind-ignore>
+    <button type="button" data-copy-markdown={markdownUrl}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      <span aria-live="polite">Copy Markdown</span>
+    </button>
+    <a href={markdownUrl}>View as Markdown</a>
+  </div>
+)}
+
+<script>
+  const button = document.querySelector<HTMLButtonElement>('[data-copy-markdown]');
+  const label = button?.querySelector('span');
+  const idle = label?.textContent ?? '';
+  let reset: ReturnType<typeof setTimeout>;
+
+  async function fetchMarkdown(url: string) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    return new Blob([await res.text()], { type: 'text/plain' });
+  }
+
+  button?.addEventListener('click', async () => {
+    let message = 'Copied';
+    try {
+      // Safari only allows a clipboard write started inside the click, so the
+      // pending fetch goes into the ClipboardItem instead of being awaited first.
+      const markdown = fetchMarkdown(button.dataset.copyMarkdown!);
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': markdown })]);
+    } catch (err) {
+      console.error('Copy Markdown failed', err);
+      message = 'Copy failed';
+    }
+    label!.textContent = message;
+    clearTimeout(reset);
+    reset = setTimeout(() => (label!.textContent = idle), 2000);
+  });
+</script>
+
+<style>
+  .page-markdown {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-top: 1rem;
+    font-size: var(--sl-text-sm);
+  }
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--sp-border);
+    border-radius: 0.5rem;
+    background: var(--sp-surface-container-lowest);
+    color: var(--sp-on-surface);
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover {
+    border-color: var(--sp-border-hover);
+  }
+  svg {
+    width: 1em;
+    height: 1em;
+  }
+  a {
+    color: var(--sp-on-surface-variant);
+  }
+</style>

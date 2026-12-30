@@ -1,6 +1,7 @@
 // Starlight route middleware: gives each docs page its own social preview image,
 // rendered by src/pages/og/[...route].ts. Pages without one (the 404 page) get
 // the site card. Starlight sets og:title/og:description and twitter:card itself.
+// Also links each page's Markdown copy, built by src/pages/[...slug].md.ts.
 import { getCollection } from 'astro:content';
 import { defineRouteMiddleware } from '@astrojs/starlight/route-data';
 import { socialCard } from './lib/social-card.mjs';
@@ -20,4 +21,5 @@ export const onRequest = defineRouteMiddleware((context) => {
   meta('property', 'og:image:height', socialCard.height);
   meta('property', 'og:image:alt', alt);
   meta('name', 'twitter:image', image);
+  if (own) head.push({ tag: 'link', attrs: { rel: 'alternate', type: 'text/markdown', href: `${base}${entry.id}.md` } });
 });

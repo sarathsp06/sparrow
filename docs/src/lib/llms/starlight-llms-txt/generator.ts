@@ -2,7 +2,7 @@ import type { APIContext } from 'astro';
 import { getCollection } from 'astro:content';
 import micromatch from 'micromatch';
 import { starlightLllmsTxtContext } from 'virtual:starlight-llms-txt/context';
-import { entryToSimpleMarkdown } from './entryToSimpleMarkdown';
+import { entryToMarkdownPage } from './entryToSimpleMarkdown';
 import { defaultLang, isDefaultLocale } from './utils';
 
 const collator = new Intl.Collator(defaultLang);
@@ -34,11 +34,7 @@ export async function generateLlmsTxt(
   docs.sort((a, b) => collator.compare(prioritizePages(a.id), prioritizePages(b.id)));
   const segments: string[] = [];
   for (const doc of docs) {
-    const docSegments = [`# ${doc.data.hero?.title || doc.data.title}`];
-    const docDescription = doc.data.hero?.tagline || doc.data.description;
-    if (docDescription) docSegments.push(`> ${docDescription}`);
-    docSegments.push(await entryToSimpleMarkdown(doc, context, minify));
-    segments.push(docSegments.join('\n\n'));
+    segments.push(await entryToMarkdownPage(doc, context, minify));
   }
   if (description) segments.unshift(description);
   return segments.join(pageSeparator);
