@@ -1,8 +1,8 @@
 <script lang="ts">
   // Full-viewport template editor: editor pane, live-rendered pane, a toolbar
-  // with the AI drawer (draft or copy-prompt), the helper reference, the
-  // Workbench link, and the subscription's saved template history. It edits a
-  // copy and hands the result back through onSave; nothing is persisted here.
+  // with the AI drawer (draft or copy-prompt), the helper reference and the
+  // subscription's saved template history. It edits a copy and hands the result
+  // back through onSave; nothing is persisted here.
   import { api, unwrap } from "#lib/services.js";
   import { formatAPIError } from "#lib/utils.js";
   import { loadCapabilities } from "#lib/capabilities.svelte.js";
@@ -32,7 +32,6 @@
   } = $props();
 
   const CATCH_ALL = "*";
-  const WORKBENCH_URL = "https://sarathsp06.github.io/sparrow/tools/recipe-workbench/";
 
   let draft = $state("");
   let source: "manual" | "ai_draft" = $state("manual");
@@ -84,18 +83,6 @@
   let aiSampleEdited = $derived.by(() => {
     try { return JSON.stringify(JSON.parse(aiSamplePayload)) !== JSON.stringify((eventDetails as EventTypeItem | null)?.sample_payload ?? {}); }
     catch { return true; }
-  });
-  // The workbench takes the template as its input; hand it the draft, the
-  // event name, and a sample payload so it opens on exactly this message.
-  let workbenchUrl = $derived.by(() => {
-    const b64 = (s: string) => btoa(unescape(encodeURIComponent(s)));
-    const q = new URLSearchParams();
-    if (draft.trim()) q.set("template", b64(draft));
-    if (canRender) q.set("event", eventName);
-    const src = (eventDetails as EventTypeItem | null)?.sample_payload ?? (eventDetails as EventTypeItem | null)?.event_schema;
-    if (src) q.set("sample", b64(JSON.stringify(src)));
-    const qs = q.toString();
-    return qs ? `${WORKBENCH_URL}?${qs}` : WORKBENCH_URL;
   });
   let prettyRendered = $derived.by(() => {
     if (viewAs !== "json" || !rendered) return rendered;
@@ -328,7 +315,6 @@
       {#if subscriptionId}
         <button type="button" onclick={() => (showHistory = !showHistory)} class="font-medium text-muted hover:text-text transition">⟲ History{versions.length ? ` (${versions.length})` : ""}</button>
       {/if}
-      <a href={workbenchUrl} target="_blank" rel="noopener" class="font-medium text-muted hover:text-text transition">Open in Workbench ↗</a>
       <div class="ml-auto flex items-center gap-3">
         <span class="text-faint">View as</span>
         <div class="flex rounded border border-line overflow-hidden">

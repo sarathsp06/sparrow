@@ -30,6 +30,10 @@ migrations run on startup.
 - Built with Go 1.27.5 and `golang.org/x/net` v0.64.0. Go 1.27.4 fixed a `net/http` vulnerability (GO-2026-6859) where a race on request headers with `MaxBytesReader` could crash an HTTP/1 server. Go 1.27.5 and the `x/net` update fix six more advisories in `net/http` (HTTP/2), `encoding/json` and `mime/multipart` that `govulncheck` reports as reachable from the server and the delivery client: GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052.
 - The `linux/arm64` image `ghcr.io/sarathsp06/sparrow` now contains an arm64 server. Before, it was labelled arm64 but held the amd64 binary, so arm64 hosts ran it under emulation or could not start it. The same applied to images built locally from the `Dockerfile` on arm64 hosts.
 
+### Removed
+
+- The Recipe Workbench on the docs site, and the template editor's **Open in Workbench** link to it. The editor already renders the template live, and `sparrow use <recipe> --dry-run` shows what a recipe would send. The old URL, which earlier consoles still link to, now goes to [Recipes](https://sarathsp06.github.io/sparrow/satellites/recipes/).
+
 ## [v1.4.0] - 2026-11-07
 
 ### Upgrading
