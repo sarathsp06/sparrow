@@ -27,16 +27,14 @@ export default defineConfig({
   site: 'https://sarathsp06.github.io',
   base: '/sparrow',
   redirects: {
-    '/tools': '/sparrow/tools/recipe-workbench/',
-    '/tools/email-studio': '/sparrow/tools/recipe-workbench/',
+    // The Recipe Workbench is gone; consoles since v0.10.0 link to its URL.
+    '/tools': '/sparrow/satellites/recipes/',
+    '/tools/email-studio': '/sparrow/satellites/recipes/',
+    '/tools/recipe-workbench': '/sparrow/satellites/recipes/',
   },
   markdown: {
     // Astro's default processor; Starlight, Expressive Code and Mermaid add their own plugins to it.
     processor: satteri({ mdastPlugins: [blogAlerts] }),
-  },
-  vite: {
-    // The workbench imports the recipe catalog straight from satellites/recipes/*.yaml.
-    server: { fs: { allow: ['..'] } },
   },
   integrations: [
     // Must come before starlight. Diagrams render in the browser from ```mermaid
@@ -109,12 +107,6 @@ export default defineConfig({
           label: 'Field notes',
           link: '/blog/',
           badge: { text: 'Blog', variant: 'tip' },
-        },
-        {
-          label: 'Interactive Apps',
-          items: [
-            { label: 'Recipe Workbench', link: '/tools/recipe-workbench/' },
-          ],
         },
         {
           label: 'API Reference',
