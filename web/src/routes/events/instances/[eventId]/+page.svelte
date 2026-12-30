@@ -204,6 +204,12 @@
           <span class="text-sm mono tnum text-text">{formatTimestamp(event.scheduled_at)}</span>
         </div>
       {/if}
+      {#if event.expires_at}
+        <div class="px-6 py-4">
+          <p class="eyebrow mb-1">Expires At</p>
+          <span class="text-sm mono tnum text-text">{formatTimestamp(event.expires_at)}</span>
+        </div>
+      {/if}
       </div>
 
       <div class="px-6 py-4">

@@ -181,7 +181,7 @@ export interface paths {
         put?: never;
         /**
          * Retry a single delivery
-         * @description Queues one delivery for another round of attempts right away: it is reset to pending and gets up to max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with force to resend it) and for one that is pending or being sent right now (retry it once that attempt finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not idempotent: each call queues another round.
+         * @description Queues one delivery for another round of attempts right away: it is reset to pending and gets up to max_attempts new attempts. A paused delivery keeps its event's deadline (ttl_seconds) and expires instead of being sent once that has passed; any other delivery is retried without one. Works for failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with force to resend it) and for one that is pending or being sent right now (retry it once that attempt finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not idempotent: each call queues another round.
          *
          *     Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs with SPARROW_PORTAL_RETRY=false (then 403).
          */
@@ -287,7 +287,7 @@ export interface paths {
         put?: never;
         /**
          * Start a batch re-push job from a prepared snapshot
-         * @description Starts an async job that re-pushes every event occurrence in a snapshot taken by an earlier GET .../events?prepare_repush=true call. Each re-push creates a new event occurrence with the original payload, without re-validating it; sparrow.* system events are skipped and counted as failed. Returns 202 with the job; poll it with getEventRepushJob.
+         * @description Starts an async job that re-pushes every event occurrence in a snapshot taken by an earlier GET .../events?prepare_repush=true call. Each re-push creates a new event occurrence with the original payload and deadline, without re-validating it; sparrow.* system events, and occurrences past their deadline when no ttl_seconds is given, are skipped and counted as failed. Returns 202 with the job; poll it with getEventRepushJob.
          *
          *     A snapshot can be started once: 409 when it is not pending (already started or cancelled) or expired (15 minutes after it was taken), 404 when the id is unknown, 400 when it is not a UUID.
          *
@@ -1035,9 +1035,9 @@ export interface paths {
         put?: never;
         /**
          * Replay a single pushed event occurrence
-         * @description Pushes a stored event occurrence again: creates a new event occurrence (new event_id) with the same consumer, event type, payload, labels, metadata and TTL, validates the payload against the current schema, and fans it out to the subscriptions that match now. The original occurrence and its deliveries are unchanged. Not idempotent: each call creates another event. To resend one existing delivery instead, retry the delivery.
+         * @description Pushes a stored event occurrence again: creates a new event occurrence (new event_id) with the same consumer, event type, payload, labels, metadata and deadline (ttl_seconds sets a new one instead), validates the payload against the current schema, and fans it out to the subscriptions that match now. The original occurrence and its deliveries are unchanged. Not idempotent: each call creates another event. To resend one existing delivery instead, retry the delivery.
          *
-         *     404 when the event does not exist; the same errors as pushEvent when the event type is now inactive or unregistered.
+         *     404 when the event does not exist; 409 when its deadline has passed and no ttl_seconds is given; the same errors as pushEvent when the event type is now inactive or unregistered.
          *
          *     Portal tokens: not allowed.
          */
@@ -1840,6 +1840,11 @@ export interface components {
             event_name?: string;
             /**
              * Format: date-time
+             * @description The event's deadline, from its ttl_seconds, RFC3339: no attempt starts after it, and the delivery expires instead. Absent when the event has no TTL. A manual retry of a delivery that is not paused ignores it.
+             */
+            expires_at?: string;
+            /**
+             * Format: date-time
              * @description Timestamp of the most recent attempt, RFC3339.
              */
             last_attempted_at?: string;
@@ -2012,6 +2017,11 @@ export interface components {
              * @description Event type version this occurrence was accepted under.
              */
             event_version: number;
+            /**
+             * Format: date-time
+             * @description Deadline from ttl_seconds, RFC3339: no delivery attempt starts after it. Absent when the occurrence has no TTL.
+             */
+            expires_at?: string;
             /**
              * Format: int32
              * @description Failed delivery attempts for this occurrence. Counts attempts, not deliveries: a delivery that failed twice and then succeeded adds 2 here and 1 to successful_deliveries.
@@ -2738,7 +2748,7 @@ export interface components {
             scheduled_at?: string;
             /**
              * Format: int64
-             * @description Time-to-live in seconds, counted from fan-out. A delivery attempt that would start after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries ignore it.
+             * @description Time-to-live in seconds, counted from the push (from scheduled_at for a scheduled event). No delivery attempt starts after it: the delivery fails as expired, including one held by a pause and retried later. 0 or omitted means no expiry. A manual retry of a failed or expired delivery ignores it.
              */
             ttl_seconds?: number;
         };
@@ -2849,6 +2859,24 @@ export interface components {
             readonly $schema?: string;
             /** @description repush_id returned by an earlier GET .../events?prepare_repush=true call. */
             repush_id: string;
+            /**
+             * Format: int64
+             * @description Gives every copy a new time-to-live in seconds, counted from the re-push; 0 means no expiry. Omitted, each copy keeps its original's deadline, and an occurrence past it is skipped and counted as failed.
+             */
+            ttl_seconds?: number;
+        };
+        RepushEventOptions: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RepushEventOptions.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Gives the copy a new time-to-live in seconds, counted from the re-push; 0 means no expiry. Omitted, the copy keeps the original's deadline, and an occurrence past it is refused with 409.
+             */
+            ttl_seconds?: number;
         };
         RepushEventOutputBody: {
             /**
@@ -6543,7 +6571,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RepushEventOptions"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

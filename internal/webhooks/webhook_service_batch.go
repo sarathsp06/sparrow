@@ -56,7 +56,8 @@ func (s *WebhookService) loadAndValidateBatch(ctx context.Context, scope BatchSc
 
 // startBatch validates a pending batch job, transitions it to processing, and
 // enqueues a River job for async execution. Used by RePushEvents and RetryDeliveries.
-func (s *WebhookService) startBatch(ctx context.Context, scope BatchScope, batchID string, jobType store.BatchJobType) error {
+// ttlSeconds is the re-push TTL reset (nil for none).
+func (s *WebhookService) startBatch(ctx context.Context, scope BatchScope, batchID string, jobType store.BatchJobType, ttlSeconds *int64) error {
 	batch, err := s.loadAndValidateBatch(ctx, scope, batchID, jobType)
 	if err != nil {
 		return err
@@ -77,8 +78,9 @@ func (s *WebhookService) startBatch(ctx context.Context, scope BatchScope, batch
 	}
 
 	_, err = s.jobInserter.Insert(ctx, &queue.BatchJobArgs{
-		TenantID: batch.TenantID.String(),
-		BatchID:  batchID,
+		TenantID:   batch.TenantID.String(),
+		BatchID:    batchID,
+		TTLSeconds: ttlSeconds,
 	})
 	if err != nil {
 		// Roll back status on enqueue failure
@@ -115,8 +117,10 @@ func (s *WebhookService) cancelBatch(ctx context.Context, scope BatchScope, batc
 
 // RePushEvents starts async processing of a batch re-push.
 // The batch must exist, belong to the tenant, be of type event_repush, and be in pending status.
-func (s *WebhookService) RePushEvents(ctx context.Context, scope BatchScope, repushID string) error {
-	return s.startBatch(ctx, scope, repushID, store.BatchTypeEventRepush)
+// ttlSeconds, when set, resets every copy's TTL; otherwise each copy keeps
+// its original's deadline and an event past it is skipped.
+func (s *WebhookService) RePushEvents(ctx context.Context, scope BatchScope, repushID string, ttlSeconds *int64) error {
+	return s.startBatch(ctx, scope, repushID, store.BatchTypeEventRepush, ttlSeconds)
 }
 
 // GetRepushStatus returns the current state of a batch re-push.
@@ -131,7 +135,7 @@ func (s *WebhookService) CancelRepush(ctx context.Context, scope BatchScope, rep
 
 // RetryDeliveries starts async processing of a batch delivery retry.
 func (s *WebhookService) RetryDeliveries(ctx context.Context, scope BatchScope, retryID string) error {
-	return s.startBatch(ctx, scope, retryID, store.BatchTypeDeliveryRetry)
+	return s.startBatch(ctx, scope, retryID, store.BatchTypeDeliveryRetry, nil)
 }
 
 // GetRetryStatus returns the current state of a batch delivery retry.

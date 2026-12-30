@@ -34,9 +34,9 @@ class PushEventBody:
         scheduled_at (datetime.datetime | Unset): RFC 3339 time to deliver the event at. Omitted or in the past means
             immediate. The event is stored right away but fans out to subscriptions only at this time; ttl_seconds counts
             from then. At most one year ahead (400 beyond that). Replays of a scheduled occurrence are immediate.
-        ttl_seconds (int | Unset): Time-to-live in seconds, counted from fan-out. A delivery attempt that would start
-            after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries
-            ignore it.
+        ttl_seconds (int | Unset): Time-to-live in seconds, counted from the push (from scheduled_at for a scheduled
+            event). No delivery attempt starts after it: the delivery fails as expired, including one held by a pause and
+            retried later. 0 or omitted means no expiry. A manual retry of a failed or expired delivery ignores it.
     """
 
     payload: PushEventBodyPayload

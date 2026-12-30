@@ -104,14 +104,14 @@ func (r *scriptedEventRepo) DeleteEventsBefore(_ context.Context, cutoff time.Ti
 func TestProcessEventRepushCountsEachOutcome(t *testing.T) {
 	good, system := uuid.New(), uuid.New()
 	events := &scriptedEventRepo{events: map[uuid.UUID]*store.EventRecord{
-		good:   {ID: good, Consumer: "acme", Event: "order.created", TTL: 60, Labels: map[string]string{"region": "eu"}},
+		good:   {ID: good, Consumer: "acme", Event: "order.created", TTL: 60, ExpiresAt: time.Now().Add(time.Minute), Labels: map[string]string{"region": "eu"}},
 		system: {ID: system, Consumer: "_sparrow", Event: "sparrow.webhook.disabled"},
 	}}
 	ins := &recordingInserter{}
 	w := &BatchJobWorker{batchRepo: &fakeBatchRepo{batch: &store.BatchJob{}}, eventRepo: events, jobInserter: ins, logger: slog.Default()}
 
 	processed, failed := w.processEventRepush(context.Background(), uuid.New(), uuid.New(),
-		[]string{good.String(), "not-a-uuid", uuid.NewString(), system.String()})
+		[]string{good.String(), "not-a-uuid", uuid.NewString(), system.String()}, nil)
 
 	if processed != 1 || failed != 3 {
 		t.Fatalf("processed=%d failed=%d, want 1 re-pushed and 3 failed (bad id, missing, system event)", processed, failed)
@@ -125,15 +125,53 @@ func TestProcessEventRepushCountsEachOutcome(t *testing.T) {
 	}
 }
 
+// A copy keeps its original's deadline, and an event past it is skipped,
+// unless the job resets the TTL.
+func TestProcessEventRepushDeadline(t *testing.T) {
+	live, expired := uuid.New(), uuid.New()
+	deadline := time.Now().Add(time.Hour)
+	repo := func() *scriptedEventRepo {
+		return &scriptedEventRepo{events: map[uuid.UUID]*store.EventRecord{
+			live:    {ID: live, Consumer: "acme", Event: "order.created", TTL: 3600, ExpiresAt: deadline},
+			expired: {ID: expired, Consumer: "acme", Event: "order.created", TTL: 2, ExpiresAt: time.Now().Add(-time.Second)},
+		}}
+	}
+	items := []string{live.String(), expired.String()}
+
+	events := repo()
+	w := &BatchJobWorker{eventRepo: events, jobInserter: &recordingInserter{}, logger: slog.Default()}
+	if processed, failed := w.processEventRepush(context.Background(), uuid.New(), uuid.New(), items, nil); processed != 1 || failed != 1 {
+		t.Fatalf("processed=%d failed=%d, want the live event re-pushed and the expired one skipped", processed, failed)
+	}
+	if len(events.stored) != 1 || !events.stored[0].ExpiresAt.Equal(deadline) || events.stored[0].TTL != 3600 {
+		t.Fatalf("stored %+v, want one copy keeping the original's deadline %v", events.stored, deadline)
+	}
+
+	for _, ttl := range []int64{30, 0} {
+		events := repo()
+		ins := &recordingInserter{}
+		w := &BatchJobWorker{eventRepo: events, jobInserter: ins, logger: slog.Default()}
+		if processed, failed := w.processEventRepush(context.Background(), uuid.New(), uuid.New(), items, &ttl); processed != 2 || failed != 0 {
+			t.Fatalf("ttl %d: processed=%d failed=%d, want both re-pushed", ttl, processed, failed)
+		}
+		for i, e := range events.stored {
+			// A zero ExpiresAt makes StoreEvent derive the deadline from the TTL.
+			if e.TTL != ttl || !e.ExpiresAt.IsZero() || ins.jobs[i].(EventArgs).TTLSeconds != ttl {
+				t.Fatalf("ttl %d: stored %+v, job %#v, want the reset TTL and a deadline derived from it", ttl, e, ins.jobs[i])
+			}
+		}
+	}
+}
+
 // The copy and its job commit together: a failed enqueue stores nothing.
 func TestProcessEventRepushFailedEnqueueStoresNothing(t *testing.T) {
 	id := uuid.New()
 	events := &scriptedEventRepo{
-		events: map[uuid.UUID]*store.EventRecord{id: {ID: id, Consumer: "acme", Event: "order.created"}},
+		events: map[uuid.UUID]*store.EventRecord{id: {ID: id, Consumer: "acme", Event: "order.created", ExpiresAt: store.NoExpiryTime}},
 	}
 	w := &BatchJobWorker{eventRepo: events, jobInserter: &recordingInserter{fail: true}, logger: slog.Default()}
 
-	processed, failed := w.processEventRepush(context.Background(), uuid.New(), uuid.New(), []string{id.String()})
+	processed, failed := w.processEventRepush(context.Background(), uuid.New(), uuid.New(), []string{id.String()}, nil)
 
 	if processed != 0 || failed != 1 {
 		t.Fatalf("processed=%d failed=%d, want the item failed", processed, failed)
@@ -146,13 +184,13 @@ func TestProcessEventRepushFailedEnqueueStoresNothing(t *testing.T) {
 func TestProcessEventRepushStoreFailure(t *testing.T) {
 	id := uuid.New()
 	events := &scriptedEventRepo{
-		events:   map[uuid.UUID]*store.EventRecord{id: {ID: id, Consumer: "acme", Event: "order.created"}},
+		events:   map[uuid.UUID]*store.EventRecord{id: {ID: id, Consumer: "acme", Event: "order.created", ExpiresAt: store.NoExpiryTime}},
 		storeErr: errFake,
 	}
 	ins := &recordingInserter{}
 	w := &BatchJobWorker{eventRepo: events, jobInserter: ins, logger: slog.Default()}
 
-	if processed, failed := w.processEventRepush(context.Background(), uuid.New(), uuid.New(), []string{id.String()}); processed != 0 || failed != 1 {
+	if processed, failed := w.processEventRepush(context.Background(), uuid.New(), uuid.New(), []string{id.String()}, nil); processed != 0 || failed != 1 {
 		t.Fatalf("processed=%d failed=%d, want the item failed", processed, failed)
 	}
 	if len(ins.jobs) != 0 {
@@ -167,12 +205,12 @@ func TestProcessEventRepushStopsWhenCancelled(t *testing.T) {
 	for i := range ids {
 		id := uuid.New()
 		ids[i] = id.String()
-		events.events[id] = &store.EventRecord{ID: id, Consumer: "acme", Event: "order.created"}
+		events.events[id] = &store.EventRecord{ID: id, Consumer: "acme", Event: "order.created", ExpiresAt: store.NoExpiryTime}
 	}
 	batches := &fakeBatchRepo{batch: &store.BatchJob{Status: store.BatchStatusCancelled}}
 	w := &BatchJobWorker{batchRepo: batches, eventRepo: events, jobInserter: &recordingInserter{}, logger: slog.Default()}
 
-	processed, _ := w.processEventRepush(context.Background(), uuid.New(), uuid.New(), ids)
+	processed, _ := w.processEventRepush(context.Background(), uuid.New(), uuid.New(), ids, nil)
 
 	if processed != progressUpdateInterval {
 		t.Fatalf("processed %d, want to stop after %d at the first cancellation check", processed, progressUpdateInterval)
@@ -282,6 +320,25 @@ func TestProcessDeliveryRetry(t *testing.T) {
 	if !isWebhook || args.DeliveryID != ok.String() || args.SubscriptionID != subID.String() ||
 		args.MaxAttempts != 3 || args.RetryBackoffSeconds != 5 || !args.ExpiresAt.Equal(store.NoExpiryTime) {
 		t.Fatalf("queued %#v, want a never-expiring retry with the webhook's attempts and backoff", ins.jobs[0])
+	}
+}
+
+// Releasing a delivery held by a pause keeps its event's deadline.
+func TestProcessDeliveryRetryKeepsHeldDeadline(t *testing.T) {
+	webhookID, held := uuid.New(), uuid.New()
+	deadline := time.Now().Add(-time.Second)
+	deliveries := &scriptedDeliveryRepo{deliveries: map[uuid.UUID]*store.WebhookDelivery{
+		held: {ID: held, WebhookID: webhookID, EventID: uuid.New(), Status: store.StatusPaused, ExpiresAt: deadline},
+	}}
+	webhooks := &scriptedWebhookRepo{webhooks: map[uuid.UUID]*store.WebhookRegistration{webhookID: {ID: webhookID, Consumer: "acme"}}}
+	ins := &recordingInserter{}
+	w := &BatchJobWorker{deliveryRepo: deliveries, webhookRepo: webhooks, jobInserter: ins, logger: slog.Default()}
+
+	if processed, _ := w.processDeliveryRetry(context.Background(), uuid.New(), uuid.New(), "acme", []string{held.String()}); processed != 1 {
+		t.Fatalf("processed %d, want the held delivery queued", processed)
+	}
+	if args := ins.jobs[0].(*WebhookArgs); !args.ExpiresAt.Equal(deadline) {
+		t.Fatalf("queued with expires_at %v, want the event's deadline %v", args.ExpiresAt, deadline)
 	}
 }
 

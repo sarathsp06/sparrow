@@ -29,10 +29,13 @@ const (
 // EventArgs represents an event processing job
 // Contains only essential identifiers - the payload is stored in the database
 type EventArgs struct {
-	TenantID   string            `json:"tenant_id"`
-	EventID    string            `json:"event_id"`
-	Consumer   string            `json:"consumer"`
-	Event      string            `json:"event"`
+	TenantID string `json:"tenant_id"`
+	EventID  string `json:"event_id"`
+	Consumer string `json:"consumer"`
+	Event    string `json:"event"`
+	// TTLSeconds is not read by the fan-out, which takes the deadline from
+	// the event row. It is still set so that an instance on an older version
+	// fanning out the job during a rolling upgrade applies a TTL at all.
 	TTLSeconds int64             `json:"ttl_seconds"`
 	Metadata   map[string]string `json:"metadata"`
 	Labels     map[string]string `json:"labels"`
@@ -92,6 +95,9 @@ func (WebhookArgs) Kind() string {
 type BatchJobArgs struct {
 	TenantID string `json:"tenant_id"`
 	BatchID  string `json:"batch_id"`
+	// TTLSeconds, for a re-push, resets the copies' TTL (see
+	// store.EventRecord.RepushExpiry). Nil keeps each original's deadline.
+	TTLSeconds *int64 `json:"ttl_seconds,omitempty"`
 }
 
 var _ river.JobArgsWithInsertOpts = (*BatchJobArgs)(nil)

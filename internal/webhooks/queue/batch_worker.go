@@ -128,7 +128,7 @@ func (w *BatchJobWorker) Work(ctx context.Context, job *river.Job[BatchJobArgs])
 
 	switch batch.JobType {
 	case store.BatchTypeEventRepush:
-		processed, failed = w.processEventRepush(ctx, tenantID, batchID, items)
+		processed, failed = w.processEventRepush(ctx, tenantID, batchID, items, args.TTLSeconds)
 	case store.BatchTypeDeliveryRetry:
 		processed, failed = w.processDeliveryRetry(ctx, tenantID, batchID, batch.Consumer, items)
 	default:
@@ -191,8 +191,9 @@ func (w *BatchJobWorker) Work(ctx context.Context, job *river.Job[BatchJobArgs])
 	return nil
 }
 
-// processEventRepush re-pushes each event by loading the original record and enqueuing a new event job.
-func (w *BatchJobWorker) processEventRepush(ctx context.Context, tenantID, batchID uuid.UUID, itemIDs []string) (processed, failed int) {
+// processEventRepush re-pushes each event by loading the original record and
+// enqueuing a new event job. ttlSeconds, when set, resets the copies' TTL.
+func (w *BatchJobWorker) processEventRepush(ctx context.Context, tenantID, batchID uuid.UUID, itemIDs []string, ttlSeconds *int64) (processed, failed int) {
 	for i, idStr := range itemIDs {
 		if ctx.Err() != nil {
 			return processed, failed // job timed out or is shutting down
@@ -234,9 +235,16 @@ func (w *BatchJobWorker) processEventRepush(ctx context.Context, tenantID, batch
 			continue
 		}
 
+		// The copy keeps the original's deadline unless the job resets the
+		// TTL; past that deadline the event is not re-pushed.
+		ttl, expiresAt, ok := original.RepushExpiry(ttlSeconds, time.Now())
+		if !ok {
+			w.logger.WarnContext(ctx, "Skipping re-push of an expired event", "event_id", idStr, "expires_at", original.ExpiresAt)
+			failed++
+			continue
+		}
+
 		// Create a new event record (fresh ID, same payload/consumer/event).
-		// Preserve the original TTL. TTL=0 means no expiry -- StoreEvent
-		// will set ExpiresAt to the far-future sentinel automatically.
 		// A batch replay does not re-validate the payload, so it keeps the
 		// event type version and validation result the original was
 		// accepted under.
@@ -246,7 +254,8 @@ func (w *BatchJobWorker) processEventRepush(ctx context.Context, tenantID, batch
 			Consumer:     original.Consumer,
 			Event:        original.Event,
 			Payload:      original.Payload,
-			TTL:          original.TTL,
+			TTL:          ttl,
+			ExpiresAt:    expiresAt,
 			Metadata:     original.Metadata,
 			Labels:       original.Labels,
 			SchemaValid:  original.SchemaValid,
@@ -261,7 +270,7 @@ func (w *BatchJobWorker) processEventRepush(ctx context.Context, tenantID, batch
 			EventID:    newID.String(),
 			Consumer:   original.Consumer,
 			Event:      original.Event,
-			TTLSeconds: original.TTL,
+			TTLSeconds: ttl,
 			Metadata:   original.Metadata,
 			Labels:     original.Labels,
 			CreatedAt:  newEvent.CreatedAt,
@@ -332,15 +341,14 @@ func (w *BatchJobWorker) processDeliveryRetry(ctx context.Context, tenantID, bat
 		}
 
 		// Reset the delivery and queue its job in one transaction, so a
-		// cancel or crash in between leaves neither. Manual batch retries
-		// never expire -- use far-future sentinel so TTL doesn't apply.
+		// cancel or crash in between leaves neither.
 		job := &WebhookArgs{
 			TenantID:            tenantID.String(),
 			DeliveryID:          deliveryID.String(),
 			WebhookID:           delivery.WebhookID.String(),
 			SubscriptionID:      subID,
 			EventID:             delivery.EventID.String(),
-			ExpiresAt:           store.NoExpiryTime,
+			ExpiresAt:           delivery.RetryExpiry(),
 			Consumer:            webhook.Consumer,
 			MaxAttempts:         webhook.MaxDeliveryAttempts(),
 			RetryBackoffSeconds: webhook.RetryBackoffSeconds,

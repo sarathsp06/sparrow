@@ -27,7 +27,7 @@ const CatchAllEventName = "*"
 
 // NoExpiryTime is the sentinel value used for ExpiresAt when TTL=0 (no expiry).
 // Deliveries with this expiry are never considered expired by the worker.
-// Also used for manual retries, which should never expire regardless of original TTL.
+// Also used for manual retries (see WebhookDelivery.RetryExpiry).
 var NoExpiryTime = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // SignatureType controls which signing scheme is used for webhook deliveries.
@@ -106,6 +106,18 @@ type EventRecord struct {
 	ScheduledAt    *time.Time `json:"scheduled_at,omitempty" db:"scheduled_at"`
 }
 
+// RepushExpiry is the TTL and deadline of a re-pushed copy of e. Given
+// ttlSeconds, the copy gets that TTL counted from the re-push (0 means no
+// deadline), and expiresAt is zero so StoreEvent derives it. Otherwise the
+// copy keeps e's deadline, and ok is false once that has passed: an event is
+// not sent after its deadline, re-pushed or not.
+func (e *EventRecord) RepushExpiry(ttlSeconds *int64, now time.Time) (ttl int64, expiresAt time.Time, ok bool) {
+	if ttlSeconds != nil {
+		return max(*ttlSeconds, 0), time.Time{}, true
+	}
+	return e.TTL, e.ExpiresAt, !now.After(e.ExpiresAt)
+}
+
 // WebhookDelivery represents a webhook delivery attempt
 type WebhookDelivery struct {
 	ID              uuid.UUID             `json:"id" db:"id"`
@@ -137,6 +149,17 @@ type WebhookDelivery struct {
 	// display. Filled by the delivery listings only.
 	WebhookDescription string `json:"webhook_description,omitempty" db:"webhook_description"`
 	WebhookURL         string `json:"webhook_url,omitempty" db:"webhook_url"`
+}
+
+// RetryExpiry is the deadline a manual retry queues d with. A delivery held
+// by a pause was never sent on purpose, so releasing it keeps its event's
+// deadline (the worker expires it if that has passed). Any other retry is a
+// deliberate resend and never expires.
+func (d *WebhookDelivery) RetryExpiry() time.Time {
+	if d.Status == StatusPaused {
+		return d.ExpiresAt
+	}
+	return NoExpiryTime
 }
 
 // WebhookDeliveryStatus represents the status of a webhook delivery

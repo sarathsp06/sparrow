@@ -3,7 +3,20 @@ package rest
 import (
 	"testing"
 	"time"
+
+	"github.com/sarathsp06/sparrow/internal/webhooks/store"
 )
+
+// A deadline is shown as is; the no-expiry sentinel never leaks as 9999-01-01.
+func TestFormatExpiry(t *testing.T) {
+	if got := formatExpiry(store.NoExpiryTime); got != nil {
+		t.Fatalf("no-expiry sentinel rendered as %q, want absent", *got)
+	}
+	deadline := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	if got := formatExpiry(deadline); got == nil || *got != "2026-12-30T09:00:00Z" {
+		t.Fatalf("deadline rendered as %v, want 2026-12-30T09:00:00Z", got)
+	}
+}
 
 func TestParseLabelFilter(t *testing.T) {
 	labels, err := parseLabelFilter("env=prod, region=us-east-1")

@@ -193,6 +193,15 @@ func (m *mockRepo) StoreEventAndEnqueue(ctx context.Context, tenantID uuid.UUID,
 	return enqueue(ctx, nil)
 }
 
+func (m *mockRepo) GetEventByID(ctx context.Context, tenantID uuid.UUID, id uuid.UUID) (*store.EventRecord, error) {
+	args := m.Called(ctx, tenantID, id)
+	res := args.Get(0)
+	if res == nil {
+		return nil, args.Error(1)
+	}
+	return res.(*store.EventRecord), args.Error(1)
+}
+
 func (m *mockRepo) StoreEvent(ctx context.Context, tenantID uuid.UUID, event *store.EventRecord) error {
 	args := m.Called(ctx, tenantID, event)
 	return args.Error(0)
@@ -322,6 +331,36 @@ func TestWebhookService_RetryDeliveryRetryingPassesClaimer(t *testing.T) {
 	assert.Equal(t, []string{deliveryID.String()}, ids)
 	assert.True(t, repo.gotClaim, "the service must pass a claimer, or a retrying delivery is never retried")
 	inserter.AssertExpectations(t)
+}
+
+// Releasing a delivery held by a pause keeps its event's deadline; retrying a
+// failed one is a deliberate resend without one.
+func TestWebhookService_RetryDeliveryKeepsHeldDeadline(t *testing.T) {
+	deadline := time.Now().Add(-time.Second)
+	for status, want := range map[store.WebhookDeliveryStatus]time.Time{
+		store.StatusPaused: deadline,
+		store.StatusFailed: store.NoExpiryTime,
+	} {
+		repo := new(mockRepo)
+		inserter := new(mockJobInserter)
+		service := NewWebhookService(inserter, repo, nil)
+		deliveryID, webhookID := uuid.New(), uuid.New()
+
+		repo.On("GetDeliveryByID", mock.Anything, mock.Anything, deliveryID, "default").
+			Return(&store.WebhookDelivery{ID: deliveryID, WebhookID: webhookID, EventID: uuid.New(), Status: status, ExpiresAt: deadline}, nil)
+		repo.On("GetWebhookByID", mock.Anything, mock.Anything, webhookID, "default").Return(&store.WebhookRegistration{ID: webhookID, Consumer: "default"}, nil)
+		repo.On("ResetDeliveriesForRetry", mock.Anything, []uuid.UUID{deliveryID}).Return([]uuid.UUID{deliveryID}, nil)
+		var got time.Time
+		inserter.On("BatchInsertTx", mock.Anything, mock.Anything, mock.MatchedBy(func(jobs []river.JobArgs) bool {
+			got = jobs[0].(*queue.WebhookArgs).ExpiresAt
+			return true
+		})).Return(nil)
+
+		_, _, err := service.RetryDelivery(testContext(), "default", deliveryID.String(), "", false)
+
+		require.NoError(t, err)
+		assert.True(t, got.Equal(want), "%s delivery queued with expires_at %v, want %v", status, got, want)
+	}
 }
 
 func TestWebhookService_ListDeliveries_Pagination(t *testing.T) {
@@ -526,6 +565,46 @@ func TestWebhookService_PushEvent_Scheduled(t *testing.T) {
 	var svcErr *svcerrors.ServiceError
 	require.ErrorAs(t, err, &svcErr)
 	assert.Equal(t, svcerrors.InvalidArgument, svcErr.Status)
+}
+
+// A re-push copy keeps the original's deadline, an event past it is refused,
+// and ttl_seconds resets it.
+func TestWebhookService_RePushEventDeadline(t *testing.T) {
+	repo := new(mockRepo)
+	inserter := new(mockJobInserter)
+	service := NewWebhookService(inserter, repo, nil)
+	ctx := testContext()
+	live, expired := uuid.New(), uuid.New()
+	deadline := time.Now().Add(time.Hour).Truncate(time.Second)
+
+	repo.On("GetEventByID", mock.Anything, mock.Anything, live).
+		Return(&store.EventRecord{ID: live, Consumer: "default", Event: "user.created", TTL: 3600, ExpiresAt: deadline}, nil)
+	repo.On("GetEventByID", mock.Anything, mock.Anything, expired).
+		Return(&store.EventRecord{ID: expired, Consumer: "default", Event: "user.created", TTL: 2, ExpiresAt: time.Now().Add(-time.Second)}, nil)
+	repo.On("GetEventByName", mock.Anything, mock.Anything, "user.created").Return(&store.EventRegistration{Name: "user.created", Active: true}, nil)
+	var rec *store.EventRecord
+	repo.On("StoreEventAndEnqueue", mock.Anything, mock.Anything, mock.MatchedBy(func(e *store.EventRecord) bool {
+		rec = e
+		return true
+	})).Return(nil)
+	inserter.On("BatchInsertTx", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+	_, _, err := service.RePushEvent(ctx, live.String(), nil)
+	require.NoError(t, err)
+	assert.True(t, rec.ExpiresAt.Equal(deadline), "copy keeps the original's deadline, got %v", rec.ExpiresAt)
+
+	rec = nil
+	_, _, err = service.RePushEvent(ctx, expired.String(), nil)
+	var svcErr *svcerrors.ServiceError
+	require.ErrorAs(t, err, &svcErr)
+	assert.Equal(t, svcerrors.FailedPrecondition, svcErr.Status)
+	assert.Nil(t, rec, "nothing is stored for a refused re-push")
+
+	ttl := int64(30)
+	_, _, err = service.RePushEvent(ctx, expired.String(), &ttl)
+	require.NoError(t, err)
+	assert.Equal(t, int64(30), rec.TTL)
+	assert.True(t, rec.ExpiresAt.IsZero(), "a reset TTL leaves the deadline for StoreEvent to derive from now")
 }
 
 func TestWebhookService_PushEvent_InactiveEvent(t *testing.T) {

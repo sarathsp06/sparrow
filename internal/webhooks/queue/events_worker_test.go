@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
@@ -25,10 +26,13 @@ func TestFanOutDeliveryIDIsDeterministic(t *testing.T) {
 	}
 }
 
-type fanOutEventRepo struct{ store.EventRepository }
+type fanOutEventRepo struct {
+	store.EventRepository
+	expiresAt time.Time
+}
 
-func (fanOutEventRepo) GetEventByID(_ context.Context, _, id uuid.UUID) (*store.EventRecord, error) {
-	return &store.EventRecord{ID: id}, nil
+func (f fanOutEventRepo) GetEventByID(_ context.Context, _, id uuid.UUID) (*store.EventRecord, error) {
+	return &store.EventRecord{ID: id, ExpiresAt: f.expiresAt}, nil
 }
 
 type fanOutSubRepo struct {
@@ -45,9 +49,11 @@ func (f fanOutSubRepo) GetSubscriptionsWithWebhooksByEvent(context.Context, uuid
 type fanOutDeliveryRepo struct {
 	store.DeliveryRepository
 	committed map[uuid.UUID]bool
+	built     []*store.WebhookDelivery // every delivery handed in
 }
 
 func (f *fanOutDeliveryRepo) CreateFanOutDeliveries(ctx context.Context, _ uuid.UUID, deliveries []*store.WebhookDelivery, enqueue store.FanOutEnqueuer) ([]*store.WebhookDelivery, error) {
+	f.built = append(f.built, deliveries...)
 	var inserted []*store.WebhookDelivery
 	for _, d := range deliveries {
 		if !f.committed[d.ID] {
@@ -126,5 +132,37 @@ func TestEventWorkerFanOutIsIdempotent(t *testing.T) {
 	want := FanOutDeliveryID(eventID, subs[0].Subscription.ID).String()
 	if got := jobs.jobs[0].(*WebhookArgs).DeliveryID; got != want {
 		t.Fatalf("job delivery ID = %s, want %s", got, want)
+	}
+}
+
+// The deadline was fixed at push: a fan-out that runs late gives every
+// delivery, held or queued, the event's stored expiry, not now + TTL.
+func TestEventWorkerFanOutKeepsEventDeadline(t *testing.T) {
+	deadline := time.Now().Add(-time.Second)
+	subs := []*store.SubscriptionWithWebhook{
+		{Subscription: &store.EventSubscription{ID: uuid.New()}, Webhook: &store.WebhookRegistration{ID: uuid.New(), Active: true}},
+		{Subscription: &store.EventSubscription{ID: uuid.New()}, Webhook: &store.WebhookRegistration{ID: uuid.New(), Active: false}},
+	}
+	deliveries := &fanOutDeliveryRepo{committed: map[uuid.UUID]bool{}}
+	jobs := &recordingTxInserter{}
+	w := &EventProcessingWorker{
+		logger: slog.Default(), eventRepo: fanOutEventRepo{expiresAt: deadline}, subscriptionRepo: fanOutSubRepo{subs: subs},
+		deliveryRepo: deliveries, jobInserter: jobs,
+	}
+	job := &river.Job[EventArgs]{
+		JobRow: &rivertype.JobRow{Metadata: []byte(`{}`)},
+		Args:   EventArgs{TenantID: uuid.NewString(), EventID: uuid.NewString(), Consumer: "acme", Event: "order.created", TTLSeconds: 60},
+	}
+
+	if err := w.Work(context.Background(), job); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	for _, d := range deliveries.built {
+		if !d.ExpiresAt.Equal(deadline) {
+			t.Fatalf("delivery (%s) expires at %v, want the event's deadline %v", d.Status, d.ExpiresAt, deadline)
+		}
+	}
+	if len(deliveries.built) != 2 || len(jobs.jobs) != 1 || !jobs.jobs[0].(*WebhookArgs).ExpiresAt.Equal(deadline) {
+		t.Fatalf("built %d deliveries and %d jobs, want 2 and 1 job with the event's deadline", len(deliveries.built), len(jobs.jobs))
 	}
 }
