@@ -186,7 +186,7 @@ type listEventTypesOutput struct {
 
 type pushEventBody struct {
 	Payload        map[string]any    `json:"payload" required:"true" doc:"Event payload, a JSON object. Validated softly against the event type's JSON Schema if one is registered. The whole request body is limited to 1 MiB (413 above that)."`
-	TTLSeconds     int64             `json:"ttl_seconds,omitempty" doc:"Time-to-live in seconds, counted from fan-out. A delivery attempt that would start after it expires is not made and the delivery fails as expired. 0 or omitted means no expiry. Manual retries ignore it."`
+	TTLSeconds     int64             `json:"ttl_seconds,omitempty" doc:"Time-to-live in seconds, counted from the push (from scheduled_at for a scheduled event). No delivery attempt starts after it: the delivery fails as expired, including one held by a pause and retried later. 0 or omitted means no expiry. A manual retry of a failed or expired delivery ignores it."`
 	Metadata       map[string]string `json:"metadata,omitempty" doc:"Arbitrary key/value metadata stored with the occurrence."`
 	Labels         map[string]string `json:"labels,omitempty" doc:"Key/value labels a subscription's label_filters match against to decide which subscriptions receive this occurrence. At most 20 pairs; keys up to 64 characters of letters, digits, '.', '_' and '-'; values up to 256 characters."`
 	IdempotencyKey *string           `json:"idempotency_key,omitempty" doc:"Client-supplied deduplication key, unique per consumer. A push whose key matches an earlier event in the same consumer still returns 201, with duplicate: true and the original event_id, and creates no event or deliveries. The key is kept as long as the event (see SPARROW_EVENT_RETENTION_DAYS)."`
@@ -229,6 +229,7 @@ type eventOccurrenceItem struct {
 	PendingDeliveries    int32             `json:"pending_deliveries" doc:"Deliveries not finished yet: pending, sending or retrying."`
 	CreatedAt            string            `json:"created_at" format:"date-time" doc:"When this occurrence was pushed, RFC3339."`
 	ScheduledAt          *string           `json:"scheduled_at,omitempty" format:"date-time" doc:"When this occurrence fans out to subscriptions, RFC3339. Absent for immediate pushes. Deliveries exist only from this time on."`
+	ExpiresAt            *string           `json:"expires_at,omitempty" format:"date-time" doc:"Deadline from ttl_seconds, RFC3339: no delivery attempt starts after it. Absent when the occurrence has no TTL."`
 }
 
 // formatTimePtr renders an optional timestamp as RFC3339, nil in nil out.
@@ -238,6 +239,14 @@ func formatTimePtr(t *time.Time) *string {
 	}
 	s := t.Format(time.RFC3339Nano)
 	return &s
+}
+
+// formatExpiry renders a deadline as RFC3339, nil for the no-expiry sentinel.
+func formatExpiry(t time.Time) *string {
+	if t.Equal(store.NoExpiryTime) {
+		return nil
+	}
+	return formatTimePtr(&t)
 }
 
 type eventOccurrenceOutput struct {
@@ -287,8 +296,18 @@ type repushEventOutput struct {
 type repushBatchInput struct {
 	Consumer string `path:"consumer" doc:"Consumer the job belongs to. A job snapshotted for another consumer answers 404; a job snapshotted across all consumers is reachable under any consumer, except with a portal token."`
 	Body     struct {
-		RepushID string `json:"repush_id" required:"true" doc:"repush_id returned by an earlier GET .../events?prepare_repush=true call."`
+		RepushID   string `json:"repush_id" required:"true" doc:"repush_id returned by an earlier GET .../events?prepare_repush=true call."`
+		TTLSeconds *int64 `json:"ttl_seconds,omitempty" minimum:"0" doc:"Gives every copy a new time-to-live in seconds, counted from the re-push; 0 means no expiry. Omitted, each copy keeps its original's deadline, and an occurrence past it is skipped and counted as failed."`
 	}
+}
+
+type repushEventInput struct {
+	EventID string              `path:"event_id" doc:"Event occurrence id (UUID)."`
+	Body    *repushEventOptions // optional
+}
+
+type repushEventOptions struct {
+	TTLSeconds *int64 `json:"ttl_seconds,omitempty" minimum:"0" doc:"Gives the copy a new time-to-live in seconds, counted from the re-push; 0 means no expiry. Omitted, the copy keeps the original's deadline, and an occurrence past it is refused with 409."`
 }
 
 // batchScope is the batch-job scope for a request under
@@ -589,6 +608,7 @@ func registerEventRoutes(api huma.API, svc eventRouteService) {
 		out.Body.PendingDeliveries = pendingCount
 		out.Body.CreatedAt = rec.CreatedAt.Format(time.RFC3339Nano)
 		out.Body.ScheduledAt = formatTimePtr(rec.ScheduledAt)
+		out.Body.ExpiresAt = formatExpiry(rec.ExpiresAt)
 		return out, nil
 	})
 
@@ -597,12 +617,16 @@ func registerEventRoutes(api huma.API, svc eventRouteService) {
 		Method:      http.MethodPost,
 		Path:        "/v1/events/{event_id}:repush",
 		Summary:     "Replay a single pushed event occurrence",
-		Description: "Pushes a stored event occurrence again: creates a new event occurrence (new event_id) with the same consumer, event type, payload, labels, metadata and TTL, validates the payload against the current schema, and fans it out to the subscriptions that match now. The original occurrence and its deliveries are unchanged. Not idempotent: each call creates another event. To resend one existing delivery instead, retry the delivery.\n\n" +
-			"404 when the event does not exist; the same errors as pushEvent when the event type is now inactive or unregistered.\n\nPortal tokens: not allowed.",
+		Description: "Pushes a stored event occurrence again: creates a new event occurrence (new event_id) with the same consumer, event type, payload, labels, metadata and deadline (ttl_seconds sets a new one instead), validates the payload against the current schema, and fans it out to the subscriptions that match now. The original occurrence and its deliveries are unchanged. Not idempotent: each call creates another event. To resend one existing delivery instead, retry the delivery.\n\n" +
+			"404 when the event does not exist; 409 when its deadline has passed and no ttl_seconds is given; the same errors as pushEvent when the event type is now inactive or unregistered.\n\nPortal tokens: not allowed.",
 		Errors: []int{400, 404, 409},
 		Tags:   []string{"Events"},
-	}, func(ctx context.Context, in *eventIDOnlyInput) (*repushEventOutput, error) {
-		eventID, warnings, err := svc.RePushEvent(ctx, in.EventID)
+	}, func(ctx context.Context, in *repushEventInput) (*repushEventOutput, error) {
+		var ttl *int64
+		if in.Body != nil {
+			ttl = in.Body.TTLSeconds
+		}
+		eventID, warnings, err := svc.RePushEvent(ctx, in.EventID, ttl)
 		if err != nil {
 			return nil, mapError(ctx, err, "failed to re-push event")
 		}
@@ -617,13 +641,13 @@ func registerEventRoutes(api huma.API, svc eventRouteService) {
 		Method:      http.MethodPost,
 		Path:        "/v1/consumers/{consumer}/events:rePush",
 		Summary:     "Start a batch re-push job from a prepared snapshot",
-		Description: "Starts an async job that re-pushes every event occurrence in a snapshot taken by an earlier GET .../events?prepare_repush=true call. Each re-push creates a new event occurrence with the original payload, without re-validating it; sparrow.* system events are skipped and counted as failed. Returns 202 with the job; poll it with getEventRepushJob.\n\n" +
+		Description: "Starts an async job that re-pushes every event occurrence in a snapshot taken by an earlier GET .../events?prepare_repush=true call. Each re-push creates a new event occurrence with the original payload and deadline, without re-validating it; sparrow.* system events, and occurrences past their deadline when no ttl_seconds is given, are skipped and counted as failed. Returns 202 with the job; poll it with getEventRepushJob.\n\n" +
 			"A snapshot can be started once: 409 when it is not pending (already started or cancelled) or expired (15 minutes after it was taken), 404 when the id is unknown, 400 when it is not a UUID.\n\nPortal tokens: not allowed (re-pushing events is the producer's job, like pushing them).",
 		Errors:        []int{400, 404, 409},
 		Tags:          []string{"Events"},
 		DefaultStatus: http.StatusAccepted,
 	}, func(ctx context.Context, in *repushBatchInput) (*batchJobOutput, error) {
-		if err := svc.RePushEvents(ctx, batchScope(ctx, in.Consumer), in.Body.RepushID); err != nil {
+		if err := svc.RePushEvents(ctx, batchScope(ctx, in.Consumer), in.Body.RepushID, in.Body.TTLSeconds); err != nil {
 			return nil, mapError(ctx, err, "failed to start re-push job")
 		}
 		job, err := svc.GetRepushStatus(ctx, batchScope(ctx, in.Consumer), in.Body.RepushID)
@@ -734,6 +758,7 @@ func listEventOccurrencesImpl(ctx context.Context, svc eventRouteService, consum
 		o.Body.PendingDeliveries = r.PendingDeliveries
 		o.Body.CreatedAt = r.CreatedAt.Format(time.RFC3339Nano)
 		o.Body.ScheduledAt = formatTimePtr(r.ScheduledAt)
+		o.Body.ExpiresAt = formatExpiry(r.ExpiresAt)
 		out.Body.Items = append(out.Body.Items, o.Body)
 	}
 	if n := len(page.Items); n > 0 {

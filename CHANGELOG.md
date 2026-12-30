@@ -18,11 +18,18 @@ migrations run on startup.
 
 ### Upgrading
 
+- An event's `ttl_seconds` is now a deadline counted from the push (from `scheduled_at` for a scheduled event), as described under Changed. Nothing is sent after it, even when fan-out runs late or a paused delivery is retried after the deadline. If you relied on an event with a TTL being sent after a long fan-out delay or after a pause, give it a longer TTL. Events without `ttl_seconds` are unaffected.
 - Programs that embed Sparrow and serve several tenants with `server.WithTenant`: access tokens and invites created before this release were all stored in the default tenant, whatever tenant created them, so they now work only on requests for the default tenant. Create them again on their tenant. Self-hosted servers have one tenant and need to do nothing.
 
 ### Added
 
 - `GET /v1/capabilities` reports the server `version` (already in `GET /health`). The console shows it at the bottom of the sidebar, with the UI's own build version when the two differ.
+- Re-pushing an event (`POST /v1/events/{id}:repush`, and starting a re-push job) accepts an optional `ttl_seconds`, which gives the copy a new deadline counted from the re-push (0 for none). Without it, the copy keeps the original event's deadline.
+- Deliveries and event occurrences show their deadline as `expires_at` (absent without a TTL); the console shows it on the event and delivery pages.
+
+### Changed
+
+- `ttl_seconds` counts from the push, not from fan-out: a fan-out delayed by a restart, an outage or a busy queue no longer restarts the TTL. Retrying a paused delivery (by hand, or with **Retry paused deliveries** after a resume) keeps the event's deadline, and the delivery expires instead of being sent once that has passed. Retrying a failed or expired delivery still ignores the TTL. A re-push of an event past its deadline is refused (409, or skipped and counted as failed in a re-push job) unless it gives a new `ttl_seconds`. ([#118](https://github.com/sarathsp06/sparrow/issues/118))
 
 ### Fixed
 

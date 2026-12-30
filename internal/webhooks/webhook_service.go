@@ -60,7 +60,7 @@ type EventManager interface {
 	// isDuplicate is true when idempotencyKey matched an existing event; the
 	// other fields then describe that existing event, not a new one.
 	PushEvent(ctx context.Context, consumer string, event string, payload map[string]any, ttlSeconds int64, metadata map[string]string, labels map[string]string, idempotencyKey *string, scheduledAt *time.Time) (eventID string, isDuplicate bool, schemaValid bool, warnings []string, err error)
-	RePushEvent(ctx context.Context, eventID string) (string, []string, error)
+	RePushEvent(ctx context.Context, eventID string, ttlSeconds *int64) (string, []string, error)
 	GetEventRecord(ctx context.Context, eventID string) (*store.EventRecord, int32, int32, int32, int32, error)
 	ListEventReports(ctx context.Context, filter store.EventReportFilter) (*EventReportPage, error)
 }
@@ -98,7 +98,7 @@ type HealthManager interface {
 
 // BatchManager runs prepared bulk re-push and bulk retry jobs.
 type BatchManager interface {
-	RePushEvents(ctx context.Context, scope BatchScope, repushID string) error
+	RePushEvents(ctx context.Context, scope BatchScope, repushID string, ttlSeconds *int64) error
 	GetRepushStatus(ctx context.Context, scope BatchScope, repushID string) (*store.BatchJob, error)
 	CancelRepush(ctx context.Context, scope BatchScope, repushID string) error
 	RetryDeliveries(ctx context.Context, scope BatchScope, retryID string) error

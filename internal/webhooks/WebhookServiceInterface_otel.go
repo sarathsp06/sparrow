@@ -916,13 +916,14 @@ func (_d WebhookServiceInterfaceWithTracing) PushEvent(ctx context.Context, cons
 }
 
 // RePushEvent implements WebhookServiceInterface
-func (_d WebhookServiceInterfaceWithTracing) RePushEvent(ctx context.Context, eventID string) (s1 string, sa1 []string, err error) {
+func (_d WebhookServiceInterfaceWithTracing) RePushEvent(ctx context.Context, eventID string, ttlSeconds *int64) (s1 string, sa1 []string, err error) {
 	ctx, _span := otel.Tracer(_d._instance).Start(ctx, "WebhookServiceInterface.RePushEvent")
 	defer func() {
 		if _d._spanDecorator != nil {
 			_d._spanDecorator(_span, map[string]interface{}{
-				"ctx":     ctx,
-				"eventID": eventID}, map[string]interface{}{
+				"ctx":        ctx,
+				"eventID":    eventID,
+				"ttlSeconds": ttlSeconds}, map[string]interface{}{
 				"s1":  s1,
 				"sa1": sa1,
 				"err": err})
@@ -937,18 +938,19 @@ func (_d WebhookServiceInterfaceWithTracing) RePushEvent(ctx context.Context, ev
 
 		_span.End()
 	}()
-	return _d.WebhookServiceInterface.RePushEvent(ctx, eventID)
+	return _d.WebhookServiceInterface.RePushEvent(ctx, eventID, ttlSeconds)
 }
 
 // RePushEvents implements WebhookServiceInterface
-func (_d WebhookServiceInterfaceWithTracing) RePushEvents(ctx context.Context, scope BatchScope, repushID string) (err error) {
+func (_d WebhookServiceInterfaceWithTracing) RePushEvents(ctx context.Context, scope BatchScope, repushID string, ttlSeconds *int64) (err error) {
 	ctx, _span := otel.Tracer(_d._instance).Start(ctx, "WebhookServiceInterface.RePushEvents")
 	defer func() {
 		if _d._spanDecorator != nil {
 			_d._spanDecorator(_span, map[string]interface{}{
-				"ctx":      ctx,
-				"scope":    scope,
-				"repushID": repushID}, map[string]interface{}{
+				"ctx":        ctx,
+				"scope":      scope,
+				"repushID":   repushID,
+				"ttlSeconds": ttlSeconds}, map[string]interface{}{
 				"err": err})
 		} else if err != nil {
 			_span.RecordError(err)
@@ -961,7 +963,7 @@ func (_d WebhookServiceInterfaceWithTracing) RePushEvents(ctx context.Context, s
 
 		_span.End()
 	}()
-	return _d.WebhookServiceInterface.RePushEvents(ctx, scope, repushID)
+	return _d.WebhookServiceInterface.RePushEvents(ctx, scope, repushID, ttlSeconds)
 }
 
 // RegisterEvent implements WebhookServiceInterface

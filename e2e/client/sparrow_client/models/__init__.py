@@ -120,6 +120,7 @@ from .register_webhook_body_signature_type import RegisterWebhookBodySignatureTy
 from .register_webhook_body_template_missing_key import RegisterWebhookBodyTemplateMissingKey
 from .register_webhook_body_template_source import RegisterWebhookBodyTemplateSource
 from .repush_batch_input_body import RepushBatchInputBody
+from .repush_event_options import RepushEventOptions
 from .repush_event_output_body import RepushEventOutputBody
 from .resume_subscription_output_body import ResumeSubscriptionOutputBody
 from .resume_subscription_output_body_headers import ResumeSubscriptionOutputBodyHeaders
@@ -301,6 +302,7 @@ __all__ = (
     "RegisterWebhookBodyTemplateMissingKey",
     "RegisterWebhookBodyTemplateSource",
     "RepushBatchInputBody",
+    "RepushEventOptions",
     "RepushEventOutputBody",
     "ResumeSubscriptionOutputBody",
     "ResumeSubscriptionOutputBodyHeaders",

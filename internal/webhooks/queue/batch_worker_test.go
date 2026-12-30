@@ -59,7 +59,7 @@ func (f *fakeRepushEventRepo) GetEventByID(ctx context.Context, _, id uuid.UUID)
 		return nil, err
 	}
 	f.loaded = append(f.loaded, id)
-	return &store.EventRecord{ID: id, Consumer: "acme", Event: "order.created"}, nil
+	return &store.EventRecord{ID: id, Consumer: "acme", Event: "order.created", ExpiresAt: store.NoExpiryTime}, nil
 }
 
 func (f *fakeRepushEventRepo) StoreEventAndEnqueue(ctx context.Context, _ uuid.UUID, _ *store.EventRecord, enqueue store.EventEnqueuer) error {

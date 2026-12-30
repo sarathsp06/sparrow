@@ -248,12 +248,11 @@ func (s *WebhookService) RetryDelivery(ctx context.Context, consumer string, del
 	jobs := make(map[uuid.UUID]river.JobArgs, len(deliveriesToResubmit))
 	for i, delivery := range deliveriesToResubmit {
 		ids[i] = delivery.ID
-		// Manual retries never expire -- use far-future sentinel so TTL doesn't apply.
 		args := &queue.WebhookArgs{
 			DeliveryID:          delivery.ID.String(),
 			WebhookID:           delivery.WebhookID.String(),
 			EventID:             delivery.EventID.String(),
-			ExpiresAt:           store.NoExpiryTime,
+			ExpiresAt:           delivery.RetryExpiry(),
 			Consumer:            webhook.Consumer,
 			TenantID:            tenantID.String(),
 			MaxAttempts:         delivery.MaxAttempts,

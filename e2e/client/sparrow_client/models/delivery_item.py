@@ -38,6 +38,9 @@ class DeliveryItem:
             retried automatically and does not count against the webhook's health.
         error_message (str | Unset): Human-readable failure reason from the most recent attempt.
         event_name (str | Unset): Event type of that occurrence, e.g. order.created. Set in delivery listings.
+        expires_at (datetime.datetime | Unset): The event's deadline, from its ttl_seconds, RFC3339: no attempt starts
+            after it, and the delivery expires instead. Absent when the event has no TTL. A manual retry of a delivery that
+            is not paused ignores it.
         last_attempted_at (datetime.datetime | Unset): Timestamp of the most recent attempt, RFC3339.
         next_retry_at (datetime.datetime | Unset): Timestamp of the next scheduled retry, RFC3339, if one is pending.
         response_body (str | Unset): Endpoint response body from the most recent attempt: up to 1 KiB, or up to
@@ -62,6 +65,7 @@ class DeliveryItem:
     error_category: DeliveryItemErrorCategory | Unset = UNSET
     error_message: str | Unset = UNSET
     event_name: str | Unset = UNSET
+    expires_at: datetime.datetime | Unset = UNSET
     last_attempted_at: datetime.datetime | Unset = UNSET
     next_retry_at: datetime.datetime | Unset = UNSET
     response_body: str | Unset = UNSET
@@ -96,6 +100,10 @@ class DeliveryItem:
         error_message = self.error_message
 
         event_name = self.event_name
+
+        expires_at: str | Unset = UNSET
+        if not isinstance(self.expires_at, Unset):
+            expires_at = self.expires_at.isoformat()
 
         last_attempted_at: str | Unset = UNSET
         if not isinstance(self.last_attempted_at, Unset):
@@ -138,6 +146,8 @@ class DeliveryItem:
             field_dict["error_message"] = error_message
         if event_name is not UNSET:
             field_dict["event_name"] = event_name
+        if expires_at is not UNSET:
+            field_dict["expires_at"] = expires_at
         if last_attempted_at is not UNSET:
             field_dict["last_attempted_at"] = last_attempted_at
         if next_retry_at is not UNSET:
@@ -187,6 +197,13 @@ class DeliveryItem:
 
         event_name = d.pop("event_name", UNSET)
 
+        _expires_at = d.pop("expires_at", UNSET)
+        expires_at: datetime.datetime | Unset
+        if isinstance(_expires_at, Unset):
+            expires_at = UNSET
+        else:
+            expires_at = datetime.datetime.fromisoformat(_expires_at)
+
         _last_attempted_at = d.pop("last_attempted_at", UNSET)
         last_attempted_at: datetime.datetime | Unset
         if isinstance(_last_attempted_at, Unset):
@@ -224,6 +241,7 @@ class DeliveryItem:
             error_category=error_category,
             error_message=error_message,
             event_name=event_name,
+            expires_at=expires_at,
             last_attempted_at=last_attempted_at,
             next_retry_at=next_retry_at,
             response_body=response_body,

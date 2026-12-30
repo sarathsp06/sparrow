@@ -86,12 +86,13 @@ def sync_detailed(
     """Retry a single delivery
 
      Queues one delivery for another round of attempts right away: it is reset to pending and gets up to
-    max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying
-    deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now
-    rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with
-    force to resend it) and for one that is pending or being sent right now (retry it once that attempt
-    finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not
-    idempotent: each call queues another round.
+    max_attempts new attempts. A paused delivery keeps its event's deadline (ttl_seconds) and expires
+    instead of being sent once that has passed; any other delivery is retried without one. Works for
+    failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled
+    and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful
+    delivery (use the bulk route with force to resend it) and for one that is pending or being sent
+    right now (retry it once that attempt finishes). If the webhook or subscription is still paused the
+    delivery is held as paused again. Not idempotent: each call queues another round.
 
     Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs
     with SPARROW_PORTAL_RETRY=false (then 403).
@@ -129,12 +130,13 @@ def sync(
     """Retry a single delivery
 
      Queues one delivery for another round of attempts right away: it is reset to pending and gets up to
-    max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying
-    deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now
-    rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with
-    force to resend it) and for one that is pending or being sent right now (retry it once that attempt
-    finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not
-    idempotent: each call queues another round.
+    max_attempts new attempts. A paused delivery keeps its event's deadline (ttl_seconds) and expires
+    instead of being sent once that has passed; any other delivery is retried without one. Works for
+    failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled
+    and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful
+    delivery (use the bulk route with force to resend it) and for one that is pending or being sent
+    right now (retry it once that attempt finishes). If the webhook or subscription is still paused the
+    delivery is held as paused again. Not idempotent: each call queues another round.
 
     Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs
     with SPARROW_PORTAL_RETRY=false (then 403).
@@ -167,12 +169,13 @@ async def asyncio_detailed(
     """Retry a single delivery
 
      Queues one delivery for another round of attempts right away: it is reset to pending and gets up to
-    max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying
-    deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now
-    rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with
-    force to resend it) and for one that is pending or being sent right now (retry it once that attempt
-    finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not
-    idempotent: each call queues another round.
+    max_attempts new attempts. A paused delivery keeps its event's deadline (ttl_seconds) and expires
+    instead of being sent once that has passed; any other delivery is retried without one. Works for
+    failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled
+    and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful
+    delivery (use the bulk route with force to resend it) and for one that is pending or being sent
+    right now (retry it once that attempt finishes). If the webhook or subscription is still paused the
+    delivery is held as paused again. Not idempotent: each call queues another round.
 
     Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs
     with SPARROW_PORTAL_RETRY=false (then 403).
@@ -208,12 +211,13 @@ async def asyncio(
     """Retry a single delivery
 
      Queues one delivery for another round of attempts right away: it is reset to pending and gets up to
-    max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying
-    deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now
-    rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with
-    force to resend it) and for one that is pending or being sent right now (retry it once that attempt
-    finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not
-    idempotent: each call queues another round.
+    max_attempts new attempts. A paused delivery keeps its event's deadline (ttl_seconds) and expires
+    instead of being sent once that has passed; any other delivery is retried without one. Works for
+    failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled
+    and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful
+    delivery (use the bulk route with force to resend it) and for one that is pending or being sent
+    right now (retry it once that attempt finishes). If the webhook or subscription is still paused the
+    delivery is held as paused again. Not idempotent: each call queues another round.
 
     Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs
     with SPARROW_PORTAL_RETRY=false (then 403).

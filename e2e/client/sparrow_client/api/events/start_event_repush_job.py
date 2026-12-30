@@ -94,8 +94,9 @@ def sync_detailed(
 
      Starts an async job that re-pushes every event occurrence in a snapshot taken by an earlier GET
     .../events?prepare_repush=true call. Each re-push creates a new event occurrence with the original
-    payload, without re-validating it; sparrow.* system events are skipped and counted as failed.
-    Returns 202 with the job; poll it with getEventRepushJob.
+    payload and deadline, without re-validating it; sparrow.* system events, and occurrences past their
+    deadline when no ttl_seconds is given, are skipped and counted as failed. Returns 202 with the job;
+    poll it with getEventRepushJob.
 
     A snapshot can be started once: 409 when it is not pending (already started or cancelled) or expired
     (15 minutes after it was taken), 404 when the id is unknown, 400 when it is not a UUID.
@@ -138,8 +139,9 @@ def sync(
 
      Starts an async job that re-pushes every event occurrence in a snapshot taken by an earlier GET
     .../events?prepare_repush=true call. Each re-push creates a new event occurrence with the original
-    payload, without re-validating it; sparrow.* system events are skipped and counted as failed.
-    Returns 202 with the job; poll it with getEventRepushJob.
+    payload and deadline, without re-validating it; sparrow.* system events, and occurrences past their
+    deadline when no ttl_seconds is given, are skipped and counted as failed. Returns 202 with the job;
+    poll it with getEventRepushJob.
 
     A snapshot can be started once: 409 when it is not pending (already started or cancelled) or expired
     (15 minutes after it was taken), 404 when the id is unknown, 400 when it is not a UUID.
@@ -177,8 +179,9 @@ async def asyncio_detailed(
 
      Starts an async job that re-pushes every event occurrence in a snapshot taken by an earlier GET
     .../events?prepare_repush=true call. Each re-push creates a new event occurrence with the original
-    payload, without re-validating it; sparrow.* system events are skipped and counted as failed.
-    Returns 202 with the job; poll it with getEventRepushJob.
+    payload and deadline, without re-validating it; sparrow.* system events, and occurrences past their
+    deadline when no ttl_seconds is given, are skipped and counted as failed. Returns 202 with the job;
+    poll it with getEventRepushJob.
 
     A snapshot can be started once: 409 when it is not pending (already started or cancelled) or expired
     (15 minutes after it was taken), 404 when the id is unknown, 400 when it is not a UUID.
@@ -219,8 +222,9 @@ async def asyncio(
 
      Starts an async job that re-pushes every event occurrence in a snapshot taken by an earlier GET
     .../events?prepare_repush=true call. Each re-push creates a new event occurrence with the original
-    payload, without re-validating it; sparrow.* system events are skipped and counted as failed.
-    Returns 202 with the job; poll it with getEventRepushJob.
+    payload and deadline, without re-validating it; sparrow.* system events, and occurrences past their
+    deadline when no ttl_seconds is given, are skipped and counted as failed. Returns 202 with the job;
+    poll it with getEventRepushJob.
 
     A snapshot can be started once: 409 when it is not pending (already started or cancelled) or expired
     (15 minutes after it was taken), 404 when the id is unknown, 400 when it is not a UUID.

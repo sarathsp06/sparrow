@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -105,13 +104,9 @@ func (w *EventProcessingWorker) Work(ctx context.Context, job *river.Job[EventAr
 		"event", args.Event,
 	)
 
-	// Calculate expiry: TTL=0 means no expiry (far-future sentinel).
-	var expiresAt time.Time
-	if args.TTLSeconds <= 0 {
-		expiresAt = store.NoExpiryTime
-	} else {
-		expiresAt = time.Now().Add(time.Duration(args.TTLSeconds) * time.Second)
-	}
+	// The deadline was fixed when the event was stored (the sentinel when it
+	// has no TTL), so a late fan-out cannot extend it.
+	expiresAt := existingEvent.ExpiresAt
 
 	// Build all deliveries and job args in memory first, then insert both in
 	// one transaction.

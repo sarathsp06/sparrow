@@ -7,13 +7,17 @@ import httpx
 from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.error_model import ErrorModel
+from ...models.repush_event_options import RepushEventOptions
 from ...models.repush_event_output_body import RepushEventOutputBody
-from ...types import Response
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     event_id: str,
+    *,
+    body: RepushEventOptions | Unset = UNSET,
 ) -> dict[str, Any]:
+    headers: dict[str, Any] = {}
 
     _kwargs: dict[str, Any] = {
         "method": "post",
@@ -22,6 +26,12 @@ def _get_kwargs(
         ),
     }
 
+    if not isinstance(body, Unset):
+        _kwargs["json"] = body.to_dict()
+
+    headers["Content-Type"] = "application/json"
+
+    _kwargs["headers"] = headers
     return _kwargs
 
 
@@ -79,22 +89,24 @@ def sync_detailed(
     event_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RepushEventOptions | Unset = UNSET,
 ) -> Response[ErrorModel | RepushEventOutputBody]:
     """Replay a single pushed event occurrence
 
      Pushes a stored event occurrence again: creates a new event occurrence (new event_id) with the same
-    consumer, event type, payload, labels, metadata and TTL, validates the payload against the current
-    schema, and fans it out to the subscriptions that match now. The original occurrence and its
-    deliveries are unchanged. Not idempotent: each call creates another event. To resend one existing
-    delivery instead, retry the delivery.
+    consumer, event type, payload, labels, metadata and deadline (ttl_seconds sets a new one instead),
+    validates the payload against the current schema, and fans it out to the subscriptions that match
+    now. The original occurrence and its deliveries are unchanged. Not idempotent: each call creates
+    another event. To resend one existing delivery instead, retry the delivery.
 
-    404 when the event does not exist; the same errors as pushEvent when the event type is now inactive
-    or unregistered.
+    404 when the event does not exist; 409 when its deadline has passed and no ttl_seconds is given; the
+    same errors as pushEvent when the event type is now inactive or unregistered.
 
     Portal tokens: not allowed.
 
     Args:
         event_id (str): Event occurrence id (UUID).
+        body (RepushEventOptions | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -106,6 +118,7 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         event_id=event_id,
+        body=body,
     )
 
     response = client.get_httpx_client().request(
@@ -119,22 +132,24 @@ def sync(
     event_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RepushEventOptions | Unset = UNSET,
 ) -> ErrorModel | RepushEventOutputBody | None:
     """Replay a single pushed event occurrence
 
      Pushes a stored event occurrence again: creates a new event occurrence (new event_id) with the same
-    consumer, event type, payload, labels, metadata and TTL, validates the payload against the current
-    schema, and fans it out to the subscriptions that match now. The original occurrence and its
-    deliveries are unchanged. Not idempotent: each call creates another event. To resend one existing
-    delivery instead, retry the delivery.
+    consumer, event type, payload, labels, metadata and deadline (ttl_seconds sets a new one instead),
+    validates the payload against the current schema, and fans it out to the subscriptions that match
+    now. The original occurrence and its deliveries are unchanged. Not idempotent: each call creates
+    another event. To resend one existing delivery instead, retry the delivery.
 
-    404 when the event does not exist; the same errors as pushEvent when the event type is now inactive
-    or unregistered.
+    404 when the event does not exist; 409 when its deadline has passed and no ttl_seconds is given; the
+    same errors as pushEvent when the event type is now inactive or unregistered.
 
     Portal tokens: not allowed.
 
     Args:
         event_id (str): Event occurrence id (UUID).
+        body (RepushEventOptions | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -147,6 +162,7 @@ def sync(
     return sync_detailed(
         event_id=event_id,
         client=client,
+        body=body,
     ).parsed
 
 
@@ -154,22 +170,24 @@ async def asyncio_detailed(
     event_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RepushEventOptions | Unset = UNSET,
 ) -> Response[ErrorModel | RepushEventOutputBody]:
     """Replay a single pushed event occurrence
 
      Pushes a stored event occurrence again: creates a new event occurrence (new event_id) with the same
-    consumer, event type, payload, labels, metadata and TTL, validates the payload against the current
-    schema, and fans it out to the subscriptions that match now. The original occurrence and its
-    deliveries are unchanged. Not idempotent: each call creates another event. To resend one existing
-    delivery instead, retry the delivery.
+    consumer, event type, payload, labels, metadata and deadline (ttl_seconds sets a new one instead),
+    validates the payload against the current schema, and fans it out to the subscriptions that match
+    now. The original occurrence and its deliveries are unchanged. Not idempotent: each call creates
+    another event. To resend one existing delivery instead, retry the delivery.
 
-    404 when the event does not exist; the same errors as pushEvent when the event type is now inactive
-    or unregistered.
+    404 when the event does not exist; 409 when its deadline has passed and no ttl_seconds is given; the
+    same errors as pushEvent when the event type is now inactive or unregistered.
 
     Portal tokens: not allowed.
 
     Args:
         event_id (str): Event occurrence id (UUID).
+        body (RepushEventOptions | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -181,6 +199,7 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         event_id=event_id,
+        body=body,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -192,22 +211,24 @@ async def asyncio(
     event_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: RepushEventOptions | Unset = UNSET,
 ) -> ErrorModel | RepushEventOutputBody | None:
     """Replay a single pushed event occurrence
 
      Pushes a stored event occurrence again: creates a new event occurrence (new event_id) with the same
-    consumer, event type, payload, labels, metadata and TTL, validates the payload against the current
-    schema, and fans it out to the subscriptions that match now. The original occurrence and its
-    deliveries are unchanged. Not idempotent: each call creates another event. To resend one existing
-    delivery instead, retry the delivery.
+    consumer, event type, payload, labels, metadata and deadline (ttl_seconds sets a new one instead),
+    validates the payload against the current schema, and fans it out to the subscriptions that match
+    now. The original occurrence and its deliveries are unchanged. Not idempotent: each call creates
+    another event. To resend one existing delivery instead, retry the delivery.
 
-    404 when the event does not exist; the same errors as pushEvent when the event type is now inactive
-    or unregistered.
+    404 when the event does not exist; 409 when its deadline has passed and no ttl_seconds is given; the
+    same errors as pushEvent when the event type is now inactive or unregistered.
 
     Portal tokens: not allowed.
 
     Args:
         event_id (str): Event occurrence id (UUID).
+        body (RepushEventOptions | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -221,5 +242,6 @@ async def asyncio(
         await asyncio_detailed(
             event_id=event_id,
             client=client,
+            body=body,
         )
     ).parsed

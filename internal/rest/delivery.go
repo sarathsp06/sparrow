@@ -49,6 +49,7 @@ type deliveryItem struct {
 	CreatedAt          string  `json:"created_at" format:"date-time" doc:"When the delivery was created by fan-out, RFC3339."`
 	LastAttemptedAt    *string `json:"last_attempted_at,omitempty" format:"date-time" doc:"Timestamp of the most recent attempt, RFC3339."`
 	NextRetryAt        *string `json:"next_retry_at,omitempty" format:"date-time" doc:"Timestamp of the next scheduled retry, RFC3339, if one is pending."`
+	ExpiresAt          *string `json:"expires_at,omitempty" format:"date-time" doc:"The event's deadline, from its ttl_seconds, RFC3339: no attempt starts after it, and the delivery expires instead. Absent when the event has no TTL. A manual retry of a delivery that is not paused ignores it."`
 }
 
 type deliveryOutput struct {
@@ -82,6 +83,7 @@ func toDeliveryItem(dl *store.WebhookDelivery) deliveryItem {
 		s := dl.NextRetryAt.Format(time.RFC3339Nano)
 		item.NextRetryAt = &s
 	}
+	item.ExpiresAt = formatExpiry(dl.ExpiresAt)
 	return item
 }
 
@@ -212,7 +214,7 @@ func registerDeliveryRoutes(api huma.API, svc deliveryRouteService) {
 		Method:      http.MethodPost,
 		Path:        "/v1/consumers/{consumer}/deliveries/{delivery_id}:retry",
 		Summary:     "Retry a single delivery",
-		Description: "Queues one delivery for another round of attempts right away: it is reset to pending and gets up to max_attempts new attempts, without TTL expiry. Works for failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with force to resend it) and for one that is pending or being sent right now (retry it once that attempt finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not idempotent: each call queues another round.\n\n" +
+		Description: "Queues one delivery for another round of attempts right away: it is reset to pending and gets up to max_attempts new attempts. A paused delivery keeps its event's deadline (ttl_seconds) and expires instead of being sent once that has passed; any other delivery is retried without one. Works for failed, expired, paused and retrying deliveries: a retrying delivery's scheduled retry is cancelled and replaced, so it is sent now rather than after its backoff. Refused with 409 for a successful delivery (use the bulk route with force to resend it) and for one that is pending or being sent right now (retry it once that attempt finishes). If the webhook or subscription is still paused the delivery is held as paused again. Not idempotent: each call queues another round.\n\n" +
 			"Portal tokens: allowed, as POST /portal/api/deliveries/{delivery_id}:retry, unless the server runs with SPARROW_PORTAL_RETRY=false (then 403).",
 		Errors: []int{400, 404, 409},
 		Tags:   []string{"Deliveries"},

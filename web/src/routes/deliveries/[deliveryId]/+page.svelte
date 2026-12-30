@@ -105,6 +105,15 @@
                     <span class="mono tnum text-sm text-muted">{formatTimestamp(delivery.last_attempted_at)}</span>
                 </div>
             </div>
+            {#if delivery.expires_at}
+                <div class="px-6 py-4 border-t border-line">
+                    <p class="eyebrow mb-1.5">Expires at</p>
+                    <span class="mono tnum text-sm text-muted">{formatTimestamp(delivery.expires_at)}</span>
+                    {#if delivery.status === 'expired'}
+                        <p class="text-xs text-muted mt-1.5">The event's TTL ran out before an attempt could start, so it was not sent.</p>
+                    {/if}
+                </div>
+            {/if}
             {#if delivery.error_category && delivery.error_category !== 'success'}
                 <div class="px-6 py-4 border-t border-line">
                     <p class="eyebrow mb-1.5">Error</p>

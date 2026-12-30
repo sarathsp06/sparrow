@@ -34,6 +34,8 @@ class EventOccurrenceItem:
         successful_deliveries (int): Successful delivery attempts for this occurrence.
         webhook_count (int): Number of distinct webhooks that got a delivery for this occurrence.
         schema (str | Unset): A URL to the JSON Schema for this object.
+        expires_at (datetime.datetime | Unset): Deadline from ttl_seconds, RFC3339: no delivery attempt starts after it.
+            Absent when the occurrence has no TTL.
         labels (EventOccurrenceItemLabels | Unset): Key/value labels used to match against subscription label filters.
         metadata (EventOccurrenceItemMetadata | Unset): Arbitrary key/value metadata stored with the occurrence.
         scheduled_at (datetime.datetime | Unset): When this occurrence fans out to subscriptions, RFC3339. Absent for
@@ -52,6 +54,7 @@ class EventOccurrenceItem:
     successful_deliveries: int
     webhook_count: int
     schema: str | Unset = UNSET
+    expires_at: datetime.datetime | Unset = UNSET
     labels: EventOccurrenceItemLabels | Unset = UNSET
     metadata: EventOccurrenceItemMetadata | Unset = UNSET
     scheduled_at: datetime.datetime | Unset = UNSET
@@ -80,6 +83,10 @@ class EventOccurrenceItem:
         webhook_count = self.webhook_count
 
         schema = self.schema
+
+        expires_at: str | Unset = UNSET
+        if not isinstance(self.expires_at, Unset):
+            expires_at = self.expires_at.isoformat()
 
         labels: dict[str, Any] | Unset = UNSET
         if not isinstance(self.labels, Unset):
@@ -112,6 +119,8 @@ class EventOccurrenceItem:
         )
         if schema is not UNSET:
             field_dict["$schema"] = schema
+        if expires_at is not UNSET:
+            field_dict["expires_at"] = expires_at
         if labels is not UNSET:
             field_dict["labels"] = labels
         if metadata is not UNSET:
@@ -152,6 +161,13 @@ class EventOccurrenceItem:
 
         schema = d.pop("$schema", UNSET)
 
+        _expires_at = d.pop("expires_at", UNSET)
+        expires_at: datetime.datetime | Unset
+        if isinstance(_expires_at, Unset):
+            expires_at = UNSET
+        else:
+            expires_at = datetime.datetime.fromisoformat(_expires_at)
+
         _labels = d.pop("labels", UNSET)
         labels: EventOccurrenceItemLabels | Unset
         if isinstance(_labels, Unset):
@@ -186,6 +202,7 @@ class EventOccurrenceItem:
             successful_deliveries=successful_deliveries,
             webhook_count=webhook_count,
             schema=schema,
+            expires_at=expires_at,
             labels=labels,
             metadata=metadata,
             scheduled_at=scheduled_at,
