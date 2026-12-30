@@ -16,6 +16,8 @@ migrations run on startup.
 
 ## [Unreleased]
 
+## [v1.5.0] - 2026-12-30
+
 ### Upgrading
 
 - An event's `ttl_seconds` is now a deadline counted from the push (from `scheduled_at` for a scheduled event), as described under Changed. Nothing is sent after it, even when fan-out runs late or a paused delivery is retried after the deadline. If you relied on an event with a TTL being sent after a long fan-out delay or after a pause, give it a longer TTL. Events without `ttl_seconds` are unaffected.
@@ -752,7 +754,8 @@ First release: webhook registration and subscriptions, signed delivery with
 retries, payload transforms, soft schema validation, bulk re-push and retry,
 and the embedded web UI.
 
-[Unreleased]: https://github.com/sarathsp06/sparrow/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/sarathsp06/sparrow/compare/v1.5.0...HEAD
+[v1.5.0]: https://github.com/sarathsp06/sparrow/compare/v1.4.0...v1.5.0
 [v1.4.0]: https://github.com/sarathsp06/sparrow/compare/v1.3.1...v1.4.0
 [v1.3.1]: https://github.com/sarathsp06/sparrow/compare/v1.3.0...v1.3.1
 [v1.3.0]: https://github.com/sarathsp06/sparrow/compare/v1.2.0...v1.3.0
