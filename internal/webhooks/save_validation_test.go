@@ -97,3 +97,54 @@ func TestSaveEventType_NameRuleOnlyAppliesToNewTypes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "still here", res.Event.Description)
 }
+
+// brokenSchema is valid JSON but not a usable JSON Schema: the regex never
+// compiles, so every push would be flagged schema_valid=false.
+func brokenSchema() map[string]any {
+	return map[string]any{"type": "object", "pattern": "(["}
+}
+
+func TestSaveEventType_RejectsSchemaThatDoesNotCompile(t *testing.T) {
+	ctx := testContext()
+
+	t.Run("register with a broken schema", func(t *testing.T) {
+		repo := newFakeEventTypeRepo()
+		svc := NewWebhookService(nil, repo, nil)
+
+		_, _, err := svc.RegisterEvent(ctx, "order.created", "", brokenSchema(), nil, true)
+		assertStatus(t, err, svcerrors.InvalidArgument)
+		assert.Contains(t, err.Error(), "does not compile")
+		assert.Empty(t, repo.heads, "nothing is saved")
+	})
+
+	t.Run("register without a schema", func(t *testing.T) {
+		repo := newFakeEventTypeRepo()
+		svc := NewWebhookService(nil, repo, nil)
+
+		_, _, err := svc.RegisterEvent(ctx, "order.created", "", nil, nil, true)
+		require.NoError(t, err)
+		assert.Contains(t, repo.heads, "order.created")
+	})
+
+	t.Run("update a good type to a broken schema", func(t *testing.T) {
+		repo := newFakeEventTypeRepo()
+		svc := NewWebhookService(nil, repo, nil)
+		_, _, err := svc.RegisterEvent(ctx, "order.created", "", orderSchema("number"), nil, true)
+		require.NoError(t, err)
+
+		_, err = svc.UpdateEvent(ctx, "order.created", "", brokenSchema(), nil, true, false)
+		assertStatus(t, err, svcerrors.InvalidArgument)
+		assert.Equal(t, 1, repo.heads["order.created"].Version, "the working version is kept")
+	})
+
+	t.Run("a type stored with a broken schema is fixed by sending a valid one", func(t *testing.T) {
+		repo := newFakeEventTypeRepo()
+		svc := NewWebhookService(nil, repo, nil)
+		// Saved before the rule existed.
+		repo.heads["order.created"] = &store.EventRegistration{Name: "order.created", Active: true, Version: 1, Schema: brokenSchema()}
+
+		res, err := svc.UpdateEvent(ctx, "order.created", "", orderSchema("number"), nil, true, false)
+		require.NoError(t, err)
+		assert.Equal(t, 2, res.Version)
+	})
+}
