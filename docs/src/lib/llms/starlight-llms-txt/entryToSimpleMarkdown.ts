@@ -11,6 +11,7 @@ import remarkStringify from 'remark-stringify';
 import { unified } from 'unified';
 import { remove } from 'unist-util-remove';
 import { starlightLllmsTxtContext } from 'virtual:starlight-llms-txt/context';
+import { ensureTrailingSlash } from './utils';
 
 const minifyDefaults = {
   note: true,
@@ -127,11 +128,54 @@ const htmlToMarkdownPipeline = unified()
       }
     };
   })
+  .use(function removeHeadingAnchorLinks() {
+    return (tree) => {
+      remove(tree, (node) => matches('a.sl-anchor-link', node as RootContent));
+    };
+  })
+  .use(function labelMermaidBlocks() {
+    return (tree) => {
+      for (const pre of selectAll('pre.mermaid', tree as Parameters<typeof selectAll>[1])) {
+        pre.children = [
+          { type: 'element', tagName: 'code', properties: { className: ['language-mermaid'] }, children: pre.children },
+        ];
+      }
+    };
+  })
+  .use(function absoluteUrls() {
+    // The Markdown is read away from the site, where relative links lead nowhere.
+    return (tree, file) => {
+      const { pageUrl } = file.data.starlightLlmsTxt;
+      for (const node of selectAll('[href], [src]', tree as Parameters<typeof selectAll>[1])) {
+        for (const attr of ['href', 'src']) {
+          const value = node.properties[attr];
+          if (typeof value === 'string' && !URL.canParse(value)) node.properties[attr] = new URL(value, pageUrl).href;
+        }
+      }
+    };
+  })
   .use(rehypeRemark)
   .use(remarkGfm)
   .use(remarkStringify);
 
-export async function entryToSimpleMarkdown(
+export function entryUrl(entry: CollectionEntry<'docs'>, context: APIContext): string {
+  return new URL(`${ensureTrailingSlash(starlightLllmsTxtContext.base)}${entry.id}/`, context.site).href;
+}
+
+/** A whole page as Markdown: title, description, then the body. */
+export async function entryToMarkdownPage(
+  entry: CollectionEntry<'docs'>,
+  context: APIContext,
+  shouldMinify: boolean = false
+) {
+  const segments = [`# ${entry.data.hero?.title || entry.data.title}`];
+  const description = entry.data.hero?.tagline || entry.data.description;
+  if (description) segments.push(`> ${description}`);
+  segments.push(await entryToSimpleMarkdown(entry, context, shouldMinify));
+  return segments.join('\n\n');
+}
+
+async function entryToSimpleMarkdown(
   entry: CollectionEntry<'docs'>,
   context: APIContext,
   shouldMinify: boolean = false
@@ -143,7 +187,7 @@ export async function entryToSimpleMarkdown(
   const html = await astroContainer.renderToString(Content, context);
   const file = await htmlToMarkdownPipeline.process({
     value: html,
-    data: { starlightLlmsTxt: { minify: shouldMinify } },
+    data: { starlightLlmsTxt: { minify: shouldMinify, pageUrl: entryUrl(entry, context) } },
   });
   let markdown = String(file).trim();
   if (shouldMinify && minify.whitespace) markdown = markdown.replace(/\s+/g, ' ');

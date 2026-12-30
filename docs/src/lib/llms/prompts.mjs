@@ -40,6 +40,8 @@ const llmsRootDetails = `Use these docs in this order:
 2. Read \`llms-full.txt\` only when the small docs do not contain enough detail.
 3. Prefer exact operational guidance over general architectural summary.
 
+Every docs page is also served as Markdown: replace the trailing slash of its URL with \`.md\`, for example \`/sparrow/reference/api-errors.md\`.
+
 High-value doc targets:
 - Portal/public embedding → \`llms-small.txt\` section “The consumer portal”
 - Security/SSO → \`llms-small.txt\` section “Securing Sparrow”
