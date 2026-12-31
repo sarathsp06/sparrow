@@ -49,9 +49,10 @@ def sync_detailed(
 ) -> Response[CapabilitiesOutputBody | ErrorModel]:
     """List optional server features
 
-     Reports which optional, deployment-configured features this server offers so clients can show or
-    hide the matching UI: AI-assisted transform template drafting, with the provider and model in use,
-    whether alert email delivery is set up, and whether portal tokens may retry deliveries. Read-only.
+     Reports the server version and which optional, deployment-configured features this server offers so
+    clients can show or hide the matching UI: AI-assisted transform template drafting, with the provider
+    and model in use, whether alert email delivery is set up, and whether portal tokens may retry
+    deliveries. Read-only.
 
     ai_drafting.enabled reflects SPARROW_AI_ENABLED=true; drafting is usable only when enabled is true
     and problem is absent; prompt_only is the opposite of enabled.
@@ -81,9 +82,10 @@ def sync(
 ) -> CapabilitiesOutputBody | ErrorModel | None:
     """List optional server features
 
-     Reports which optional, deployment-configured features this server offers so clients can show or
-    hide the matching UI: AI-assisted transform template drafting, with the provider and model in use,
-    whether alert email delivery is set up, and whether portal tokens may retry deliveries. Read-only.
+     Reports the server version and which optional, deployment-configured features this server offers so
+    clients can show or hide the matching UI: AI-assisted transform template drafting, with the provider
+    and model in use, whether alert email delivery is set up, and whether portal tokens may retry
+    deliveries. Read-only.
 
     ai_drafting.enabled reflects SPARROW_AI_ENABLED=true; drafting is usable only when enabled is true
     and problem is absent; prompt_only is the opposite of enabled.
@@ -109,9 +111,10 @@ async def asyncio_detailed(
 ) -> Response[CapabilitiesOutputBody | ErrorModel]:
     """List optional server features
 
-     Reports which optional, deployment-configured features this server offers so clients can show or
-    hide the matching UI: AI-assisted transform template drafting, with the provider and model in use,
-    whether alert email delivery is set up, and whether portal tokens may retry deliveries. Read-only.
+     Reports the server version and which optional, deployment-configured features this server offers so
+    clients can show or hide the matching UI: AI-assisted transform template drafting, with the provider
+    and model in use, whether alert email delivery is set up, and whether portal tokens may retry
+    deliveries. Read-only.
 
     ai_drafting.enabled reflects SPARROW_AI_ENABLED=true; drafting is usable only when enabled is true
     and problem is absent; prompt_only is the opposite of enabled.
@@ -139,9 +142,10 @@ async def asyncio(
 ) -> CapabilitiesOutputBody | ErrorModel | None:
     """List optional server features
 
-     Reports which optional, deployment-configured features this server offers so clients can show or
-    hide the matching UI: AI-assisted transform template drafting, with the provider and model in use,
-    whether alert email delivery is set up, and whether portal tokens may retry deliveries. Read-only.
+     Reports the server version and which optional, deployment-configured features this server offers so
+    clients can show or hide the matching UI: AI-assisted transform template drafting, with the provider
+    and model in use, whether alert email delivery is set up, and whether portal tokens may retry
+    deliveries. Read-only.
 
     ai_drafting.enabled reflects SPARROW_AI_ENABLED=true; drafting is usable only when enabled is true
     and problem is absent; prompt_only is the opposite of enabled.

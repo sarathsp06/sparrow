@@ -23,12 +23,15 @@ class CapabilitiesOutputBody:
         ai_drafting (AIDraftingStruct):
         alert_delivery (AlertDeliveryStruct):
         portal (PortalStruct):
+        version (str): Sparrow server version, as the build embedded it (bare semver such as 1.4.0; builds without
+            ldflags report -NOVERSION-). Also in GET /health.
         schema (str | Unset): A URL to the JSON Schema for this object.
     """
 
     ai_drafting: AIDraftingStruct
     alert_delivery: AlertDeliveryStruct
     portal: PortalStruct
+    version: str
     schema: str | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -37,6 +40,8 @@ class CapabilitiesOutputBody:
         alert_delivery = self.alert_delivery.to_dict()
 
         portal = self.portal.to_dict()
+
+        version = self.version
 
         schema = self.schema
 
@@ -47,6 +52,7 @@ class CapabilitiesOutputBody:
                 "ai_drafting": ai_drafting,
                 "alert_delivery": alert_delivery,
                 "portal": portal,
+                "version": version,
             }
         )
         if schema is not UNSET:
@@ -67,12 +73,15 @@ class CapabilitiesOutputBody:
 
         portal = PortalStruct.from_dict(d.pop("portal"))
 
+        version = d.pop("version")
+
         schema = d.pop("$schema", UNSET)
 
         capabilities_output_body = cls(
             ai_drafting=ai_drafting,
             alert_delivery=alert_delivery,
             portal=portal,
+            version=version,
             schema=schema,
         )
 
