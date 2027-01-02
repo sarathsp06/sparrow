@@ -243,6 +243,12 @@ func (s *WebhookService) saveEventType(ctx context.Context, def EventTypeDefinit
 	if err := validateEventTypeName(def.Name); err != nil {
 		return nil, err
 	}
+	if len(def.Schema) > 0 {
+		if err := compileSchema(def.Schema); err != nil {
+			err = svcerrors.Errorf(svcerrors.InvalidArgument, "event_schema does not compile: %s", err.Error())
+			return nil, err
+		}
+	}
 	tenantID := tenant.FromContext(ctx)
 
 	var res *EventTypeSaveResult

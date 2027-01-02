@@ -16,6 +16,14 @@ migrations run on startup.
 
 ## [Unreleased]
 
+### Upgrading
+
+- Event types stored with an `event_schema` that does not compile (for example an invalid `pattern` regex or a `$ref` that points nowhere) now refuse every `PATCH .../event-types/{name}` that keeps that schema, including description, metadata and `active` changes, with 400. Send a schema that compiles in the same `PATCH` to fix the type. Pushes to such a type were already flagged `schema_valid: false`, and `:import` already refused a bundle containing it.
+
+### Fixed
+
+- `POST /v1/event-types` and `PATCH /v1/event-types/{name}` reject an `event_schema` that does not compile with 400, as documented, the same check `POST /v1/event-types:import` already made. Before, the schema was saved, every push to the type came back `schema_valid: false` with an "invalid event schema" warning, and the server's own export could no longer be imported.
+
 ## [v1.5.0] - 2026-12-30
 
 ### Upgrading
